@@ -232,7 +232,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         .updateProfile(currentUser.id, {
           username: cleanUsername,
           avatar_url: avatarUrl || '',
-          password: newPassword || undefined,
           email: currentUser.email,
         })
         .catch((e) => console.warn('Direct backend updateProfile warning:', e));

@@ -568,7 +568,7 @@ export function buildNewVersionEmailHtml(username: string, versionInfo: NewVersi
               <td style="padding-left: 12px;">
                 <strong style="font-size: 15px; color: #ffffff; display: block; margin-bottom: 4px;">Sincronización Offline y Rendimiento</strong>
                 <p style="font-size: 13.5px; line-height: 1.5; color: #94a3b8; margin: 0;">
-                  Mayor velocidad de carga en dispositivos móviles y sincronización inmediata con la nube para que nunca pierdas tu racha de estudio.
+                  Mayor velocidad de carga en dispositivos móviles y sincronización inmediata con la nube para que nunca pierdas tu progreso de estudio.
                 </p>
               </td>
             </tr>
