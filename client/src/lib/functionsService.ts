@@ -10,6 +10,9 @@ export interface EnrichWordRequest {
   sourceLang?: 'en' | 'es';
   targetLanguage?: string;
   nativeLanguage?: string;
+  translationHint?: string;
+  partOfSpeechHint?: string;
+  avoidExample?: string;
 }
 
 export interface EnrichWordResponse {

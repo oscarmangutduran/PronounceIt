@@ -38,6 +38,7 @@ import {
   isLikelySpanish,
   getInstantEnrichmentSync,
   getPhoneticsForEnglishWord,
+  translateText,
   translatePhrase,
   generateExampleSentencesWithAI,
   isGeminiConfigured,
@@ -733,14 +734,15 @@ export const AddWordModal: React.FC<AddWordModalProps> = ({
     setHasManuallyEditedIpa(false);
   };
 
-  // Generate authentic, contextual example sentences with AI
+  // Generate authentic, contextual example sentences
   const handleGenerateSentencesWithAI = async () => {
-    const targetWord = word.trim() || translation.trim();
-    if (!targetWord) {
+    const rawTarget = word.trim();
+    const rawNative = translation.trim();
+    if (!rawTarget && !rawNative) {
       setValidationError(
         inputLanguage === 'es'
-          ? `Por favor escribe primero la palabra en ${nativeLangName.toLowerCase()} o ${targetLangName.toLowerCase()} para generar frases con IA.`
-          : `Por favor escribe primero la palabra en ${targetLangName.toLowerCase()} o ${nativeLangName.toLowerCase()} para generar frases con IA.`
+          ? `Por favor escribe primero la palabra en ${nativeLangName.toLowerCase()} o ${targetLangName.toLowerCase()} para generar frases.`
+          : `Por favor escribe primero la palabra en ${targetLangName.toLowerCase()} o ${nativeLangName.toLowerCase()} para generar frases.`
       );
       return;
     }
@@ -749,15 +751,45 @@ export const AddWordModal: React.FC<AddWordModalProps> = ({
     setValidationError(null);
 
     try {
-      const currentEn = word.trim();
-      const currentEs = translation.trim();
+      let resolvedTarget = rawTarget;
+      let resolvedNative = rawNative;
+
+      // Si el usuario escribió solo en idioma nativo y pulsó Generar antes de traducir,
+      // resolvemos primero la palabra en el idioma destino para no mezclar idiomas.
+      if (!resolvedTarget && resolvedNative) {
+        const translatedWord = await translateText(resolvedNative, nativeLangCode, targetLangCode);
+        const cleanResolved = (translatedWord || '')
+          .replace(/^to\s+/i, '')
+          .replace(/[.!,?]$/, '')
+          .trim();
+        if (cleanResolved) {
+          resolvedTarget = cleanResolved.charAt(0).toUpperCase() + cleanResolved.slice(1);
+          if (!hasManuallyEditedEnglish) {
+            setWord(resolvedTarget);
+          }
+        }
+      } else if (resolvedTarget && !resolvedNative) {
+        const translatedNative = await translateText(resolvedTarget, targetLangCode, nativeLangCode);
+        const cleanNative = (translatedNative || '').replace(/[.!,?]$/, '').trim();
+        if (cleanNative) {
+          resolvedNative = cleanNative.charAt(0).toUpperCase() + cleanNative.slice(1);
+          if (!hasManuallyEditedTranslation) {
+            setTranslation(resolvedNative);
+          }
+        }
+      }
+
       const pair = await generateExampleSentencesWithAI(
-        currentEn || currentEs,
-        currentEs || undefined,
+        resolvedTarget || resolvedNative,
+        resolvedNative || undefined,
         partOfSpeech || undefined,
         undefined,
         targetLangCode,
-        nativeLangCode
+        nativeLangCode,
+        {
+          forceRefresh: true,
+          avoidExample: exampleEn.trim() || undefined,
+        }
       );
 
       if (pair && pair.exampleEn && pair.exampleEs) {
@@ -775,7 +807,7 @@ export const AddWordModal: React.FC<AddWordModalProps> = ({
         }
       }
     } catch (err: any) {
-      console.warn('Error generating sentences with AI:', err);
+      console.warn('Error generating sentences:', err);
       setValidationError(`Error al generar frases: ${err?.message || 'Error de conexión'}`);
     } finally {
       setGeneratingSentences(false);

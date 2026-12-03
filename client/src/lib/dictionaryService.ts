@@ -1060,12 +1060,22 @@ Return ONLY a valid JSON object with NO extra text or markdown:
   return null;
 }
 
-// Generates a natural, realistic English sentence containing the given word in proper grammatical context
-export function createAuthenticEnglishSentence(word: string, pos?: string): string {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeSentenceText(text: string): string {
+  const cleaned = (text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+// Generates a natural, everyday English sentence containing the given word (offline/last-resort fallback)
+export function createAuthenticEnglishSentence(word: string, pos?: string, variantOffset: number = 0): string {
   const w = word.trim();
   const lower = w.toLowerCase();
   const p = (pos || '').toLowerCase();
-  const hash = lower.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  const hash = lower.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) + variantOffset;
 
   // If the word contains a slash or comma, use the primary word for the sentence
   const primaryWord = w.split(/[\/,;]/)[0].trim();
@@ -1074,131 +1084,210 @@ export function createAuthenticEnglishSentence(word: string, pos?: string): stri
 
   if (p.includes('art')) {
     if (primaryLower === 'the') return 'The sun is shining brightly in the clear morning sky.';
-    if (primaryLower === 'a') return 'She read a fascinating book about modern technology.';
-    if (primaryLower === 'an') return 'He ate an apple while studying in the quiet library.';
-    return `This day brought ${primaryLower} unexpected and welcome surprise.`;
+    if (primaryLower === 'a') return 'She bought a fresh loaf of bread at the corner bakery.';
+    if (primaryLower === 'an') return 'He ate an apple while waiting for the morning train.';
+    return `We noticed ${primaryLower} interesting detail in the photo.`;
   }
 
   if (p.includes('pron')) {
     if (['he', 'she', 'they', 'we', 'i', 'you'].includes(primaryLower)) {
-      return `${cap} decided to visit the local library this afternoon.`;
+      return `${cap} decided to walk to the park after lunch.`;
     }
-    return `Everyone agreed that ${primaryLower} was the best choice for the project.`;
+    return `Everyone agreed that ${primaryLower} made the right decision.`;
   }
 
   if (p.includes('prep')) {
     const prepSentences = [
-      `The important documents were placed ${primaryLower} the wooden desk.`,
-      `They enjoyed a peaceful walk ${primaryLower} the quiet garden this morning.`,
-      `We noticed an interesting detail ${primaryLower} the new presentation.`,
+      `She left her keys ${primaryLower} the kitchen table.`,
+      `They went for a quiet walk ${primaryLower} the old neighborhood.`,
+      `We found a small note ${primaryLower} the front door.`,
     ];
-    return prepSentences[hash % prepSentences.length];
+    return prepSentences[Math.abs(hash) % prepSentences.length];
   }
 
   if (p.includes('conj')) {
     const conjSentences = [
-      `We decided to stay inside ${primaryLower} the stormy weather intensified.`,
-      `She continued to work hard ${primaryLower} she wanted to reach her goals.`,
-      `They reviewed all the options ${primaryLower} they made the final choice.`,
+      `We stayed at home ${primaryLower} it started to rain heavily.`,
+      `She kept practicing every day ${primaryLower} she wanted to improve quickly.`,
+      `They checked the weather forecast ${primaryLower} leaving for the trip.`,
     ];
-    return conjSentences[hash % conjSentences.length];
+    return conjSentences[Math.abs(hash) % conjSentences.length];
+  }
+
+  if (p.includes('interj')) {
+    return `${cap}! I did not expect to see you here today.`;
   }
 
   if (p.includes('adv')) {
     const advSentences = [
-      `She completed the entire project ${primaryLower} before the scheduled deadline.`,
-      `He answered all the difficult questions ${primaryLower} during the interview.`,
-      `We must proceed ${primaryLower} to ensure everything goes according to plan.`,
-      `The team handled the unexpected situation ${primaryLower} and effectively.`,
+      `She finished her work ${primaryLower} before dinner.`,
+      `He answered every question ${primaryLower} during the conversation.`,
+      `They walked ${primaryLower} through the quiet streets.`,
+      `Please speak ${primaryLower} so everyone in the room can follow.`,
     ];
-    return advSentences[hash % advSentences.length];
+    return advSentences[Math.abs(hash) % advSentences.length];
   }
 
   if (p.includes('adj')) {
+    const useAn = /^[aeiou]/i.test(primaryLower);
+    const article = useAn ? 'an' : 'a';
     const adjSentences = [
-      `The company developed a very ${primaryLower} strategy to solve the challenge.`,
-      `She gave a ${primaryLower} explanation that helped everyone understand the concept.`,
-      `This is a ${primaryLower} example of how dedicated teamwork leads to success.`,
-      `We noticed a ${primaryLower} improvement in overall performance this month.`,
-      `Finding such a ${primaryLower} opportunity made a big difference in their careers.`,
+      `Today feels like ${article} ${primaryLower} day to spend outdoors.`,
+      `Everyone noticed how ${primaryLower} the place looked this morning.`,
+      `She shared ${article} ${primaryLower} story with her friends at dinner.`,
+      `It was ${article} ${primaryLower} moment that nobody will forget.`,
     ];
-    return adjSentences[hash % adjSentences.length];
+    return adjSentences[Math.abs(hash) % adjSentences.length];
   }
 
   if (p.includes('verb')) {
     const verbSentences = [
-      `We need to ${primaryLower} carefully to achieve the best possible results.`,
-      `They decided to ${primaryLower} together as soon as the project was approved.`,
-      `It is important to ${primaryLower} consistently if you want to make steady progress.`,
-      `She will ${primaryLower} with the team to ensure that every goal is met.`,
-      `Before making a final choice, they took time to ${primaryLower} all details.`,
+      `I try to ${primaryLower} a little bit every single day.`,
+      `They decided to ${primaryLower} before the end of the afternoon.`,
+      `Do you know how to ${primaryLower} properly?`,
+      `She plans to ${primaryLower} as soon as she gets home.`,
     ];
-    return verbSentences[hash % verbSentences.length];
+    return verbSentences[Math.abs(hash) % verbSentences.length];
   }
 
-  // Default / Noun
+  // Default / Noun (everyday, concrete contexts instead of corporate filler)
+  const useAn = /^[aeiou]/i.test(primaryLower);
+  const article = useAn ? 'an' : 'a';
   const nounSentences = [
-    `Understanding the concept of this ${primaryLower} will help us succeed.`,
-    `She presented a detailed analysis of the ${primaryLower} during the meeting.`,
-    `The team discussed how the ${primaryLower} could impact their upcoming plans.`,
-    `He learned a lot about the ${primaryLower} through consistent practice and study.`,
-    `They found a very interesting article about the ${primaryLower} online.`,
+    `I saw ${article} ${primaryLower} on my way home this afternoon.`,
+    `She brought the ${primaryLower} with her before leaving the house.`,
+    `Where did you put the ${primaryLower} we used yesterday?`,
+    `He asked me about the ${primaryLower} during our conversation.`,
   ];
-  return nounSentences[hash % nounSentences.length];
+  return nounSentences[Math.abs(hash) % nounSentences.length];
 }
 
-// Dedicated AI contextual sentence generator for any target or native language word
+// Extracts the cleanest, most relevant example sentence from dictionaryapi.dev entries
+function extractBestDictionaryExample(
+  dictData: any,
+  cleanWord: string,
+  desiredPos?: string,
+  avoidExample?: string
+): string {
+  if (!Array.isArray(dictData) || dictData.length === 0) return '';
+
+  const wordRegex = new RegExp(`\\b${escapeRegex(cleanWord)}\\b`, 'i');
+  const normDesired = desiredPos ? normalizePartOfSpeech(desiredPos) : null;
+  const normAvoid = (avoidExample || '').trim().toLowerCase();
+
+  const candidates: { text: string; score: number }[] = [];
+
+  for (const item of dictData) {
+    if (!Array.isArray(item?.meanings)) continue;
+    for (const meaning of item.meanings) {
+      const mPos = meaning?.partOfSpeech ? normalizePartOfSpeech(meaning.partOfSpeech) : null;
+      const posMatches = Boolean(normDesired && mPos && mPos === normDesired);
+      if (!Array.isArray(meaning?.definitions)) continue;
+
+      for (const def of meaning.definitions) {
+        if (!def?.example || typeof def.example !== 'string') continue;
+        const ex = normalizeSentenceText(def.example);
+        if (!ex) continue;
+        if (normAvoid && ex.toLowerCase() === normAvoid) continue;
+        if (!wordRegex.test(ex)) continue;
+
+        const wordCount = ex.split(/\s+/).length;
+        if (wordCount < 3 || wordCount > 24) continue;
+
+        let score = 0;
+        if (posMatches) score += 20;
+        if (wordCount >= 5 && wordCount <= 14) score += 15;
+        else if (wordCount <= 18) score += 8;
+        if (/[.!?]$/.test(ex)) score += 5;
+        if (!/[;:"()[\]]/.test(ex)) score += 4;
+
+        candidates.push({ text: ex, score });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.text || '';
+}
+
+export interface GenerateSentenceOptions {
+  forceRefresh?: boolean;
+  avoidExample?: string;
+}
+
+// Dedicated contextual sentence generator: AI -> Tatoeba human corpus -> Free Dictionary -> faithful translation
 export async function generateExampleSentencesWithAI(
   word: string,
   translation?: string,
   pos?: string,
   customApiKey?: string,
   targetLangCode: string = 'en',
-  nativeLangCode: string = 'es'
+  nativeLangCode: string = 'es',
+  options?: GenerateSentenceOptions
 ): Promise<{ exampleEn: string; exampleEs: string } | null> {
   const cleanWord = (word || '').trim();
   if (!cleanWord) return null;
-  if (!networkService.isOnline()) return null;
 
   const targetCode = (targetLangCode || 'en').trim().toLowerCase();
   const nativeCode = (nativeLangCode || 'es').trim().toLowerCase();
-  const cacheKey = `ai_sentence:${targetCode}:${nativeCode}:${cleanWord.toLowerCase()}:${(translation || '').toLowerCase()}`;
-  if (SENTENCE_PAIR_CACHE.has(cacheKey)) {
-    return SENTENCE_PAIR_CACHE.get(cacheKey)!;
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const avoidExample = (options?.avoidExample || '').trim();
+  const cacheKey = `ai_sentence:${targetCode}:${nativeCode}:${cleanWord.toLowerCase()}:${(translation || '').toLowerCase()}:${(pos || '').toLowerCase()}`;
+
+  if (!forceRefresh && SENTENCE_PAIR_CACHE.has(cacheKey)) {
+    const cached = SENTENCE_PAIR_CACHE.get(cacheKey)!;
+    if (!avoidExample || cached.exampleEn.toLowerCase() !== avoidExample.toLowerCase()) {
+      return cached;
+    }
   }
 
-  if (!customApiKey && isSecureAiAvailable()) {
+  const online = networkService.isOnline();
+
+  // 1. Secure Cloud Function v2 (GEMINI_API_KEY in Secret Manager)
+  if (online && !customApiKey && isSecureAiAvailable()) {
     try {
       const cf = await enrichVocabularySecurely({
         word: cleanWord,
         sourceLang: 'en',
         targetLanguage: targetCode,
         nativeLanguage: nativeCode,
+        translationHint: translation,
+        partOfSpeechHint: pos,
+        avoidExample: avoidExample || undefined,
       });
       if (cf?.exampleEn && cf?.exampleEs) {
-        const pair = { exampleEn: cf.exampleEn.trim(), exampleEs: cf.exampleEs.trim() };
-        SENTENCE_PAIR_CACHE.set(cacheKey, pair);
-        return pair;
+        const pair = {
+          exampleEn: normalizeSentenceText(cf.exampleEn),
+          exampleEs: normalizeSentenceText(cf.exampleEs),
+        };
+        if (!avoidExample || pair.exampleEn.toLowerCase() !== avoidExample.toLowerCase()) {
+          SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+          return pair;
+        }
       }
     } catch (err) {
-      console.warn('[generateNaturalSentencePairWithAI] Cloud Function falló:', err);
+      console.warn('[generateExampleSentencesWithAI] Cloud Function falló:', err);
     }
   }
 
+  // 2. Optional user BYOK Gemini API key
   const apiKey = (customApiKey !== undefined ? customApiKey : getGeminiApiKey()).trim();
   const targetLabel = getEnglishLangLabel(targetCode);
   const nativeLabel = getEnglishLangLabel(nativeCode);
 
-  if (apiKey) {
+  if (online && apiKey) {
+    const avoidClause = avoidExample
+      ? `\n5. Do NOT repeat or paraphrase this previous sentence: "${avoidExample}". Create a completely different everyday situation.`
+      : '';
     const prompt = `You are an expert bilingual ${targetLabel}-${nativeLabel} lexicographer and teacher.
-Generate a modern, natural, authentic example sentence in ${targetLabel} demonstrating the typical real-world usage of the word "${cleanWord}"${translation ? ` (${nativeLabel} translation: "${translation}")` : ''}${pos ? ` as a ${pos}` : ''}.
-Then provide an accurate, fluent, and completely natural ${nativeLabel} translation of that exact sentence.
+Generate ONE concrete, natural, everyday example sentence in ${targetLabel} (6 to 15 words) using the word "${cleanWord}"${translation ? ` with the exact meaning "${translation}"` : ''}${pos ? ` as a ${pos}` : ''}.
+Then provide a 100% accurate, faithful, natural ${nativeLabel} translation of that exact sentence.
 
 Requirements:
-1. The ${targetLabel} sentence must naturally feature "${cleanWord}" in clear grammatical context.
-2. The sentence should be modern, clear, practical, and helpful for language learners.
-3. The ${nativeLabel} translation MUST BE THE EXACT, FAITHFUL ${nativeLabel.toUpperCase()} TRANSLATION of the ${targetLabel} sentence. Every word and meaning must correspond accurately between both languages.
-4. Return ONLY a valid JSON object with NO extra text or markdown:
+1. The ${targetLabel} sentence MUST naturally feature "${cleanWord}" in clear everyday context (NEVER generic corporate filler like "Understanding the concept of..." or "The team analyzed...").
+2. Keep the sentence clear, modern, and practical for language learners.
+3. The ${nativeLabel} translation MUST accurately match the exact meaning, tense, and subject of the ${targetLabel} sentence.
+4. Return ONLY a valid JSON object with NO extra text or markdown:${avoidClause}
 {
   "exampleEn": "Natural ${targetLabel} sentence containing ${cleanWord}",
   "exampleEs": "Traducción exacta y natural al ${nativeLabel}"
@@ -1207,7 +1296,7 @@ Requirements:
     for (const model of GEMINI_AVAILABLE_MODELS) {
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3800);
+        const timer = setTimeout(() => controller.abort(), 4500);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const response = await fetch(url, {
           method: 'POST',
@@ -1220,7 +1309,7 @@ Requirements:
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
               responseMimeType: 'application/json',
-              temperature: 0.2,
+              temperature: forceRefresh ? 0.65 : 0.25,
               maxOutputTokens: 350,
             },
           }),
@@ -1234,8 +1323,8 @@ Requirements:
             const parsed = JSON.parse(raw);
             if (parsed.exampleEn && parsed.exampleEs) {
               const pair = {
-                exampleEn: parsed.exampleEn.trim(),
-                exampleEs: parsed.exampleEs.trim(),
+                exampleEn: normalizeSentenceText(parsed.exampleEn),
+                exampleEs: normalizeSentenceText(parsed.exampleEs),
               };
               SENTENCE_PAIR_CACHE.set(cacheKey, pair);
               return pair;
@@ -1248,31 +1337,125 @@ Requirements:
     }
   }
 
-  // High-accuracy fallback: generate a grammatically correct sentence featuring cleanWord and translate it
+  // 3. Human-reviewed bilingual corpus (Tatoeba) for ANY supported language pair
+  if (online) {
+    try {
+      const tatoeba = await fetchTatoebaSentence(cleanWord, targetCode, nativeCode, avoidExample);
+      if (tatoeba?.exampleEn) {
+        let translatedNative = tatoeba.exampleEs ? normalizeSentenceText(tatoeba.exampleEs) : '';
+        if (!translatedNative) {
+          const tr = await translateText(tatoeba.exampleEn, targetCode, nativeCode);
+          if (tr && tr.toLowerCase() !== tatoeba.exampleEn.toLowerCase()) {
+            translatedNative = normalizeSentenceText(tr);
+          }
+        }
+        if (translatedNative) {
+          const pair = {
+            exampleEn: normalizeSentenceText(tatoeba.exampleEn),
+            exampleEs: translatedNative,
+          };
+          SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+          return pair;
+        }
+      }
+    } catch {}
+  }
+
+  // 4. Real English dictionary examples (dictionaryapi.dev) + faithful translation
+  if (online && targetCode === 'en') {
+    try {
+      const res = await fetchWithTimeout(
+        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord.toLowerCase())}`,
+        {},
+        2000
+      );
+      if (res.ok) {
+        const dictData = await res.json();
+        const dictEx = extractBestDictionaryExample(dictData, cleanWord.toLowerCase(), pos, avoidExample);
+        if (dictEx) {
+          const translated = await translateText(dictEx, 'en', nativeCode);
+          if (translated && translated.toLowerCase() !== dictEx.toLowerCase()) {
+            const pair = {
+              exampleEn: dictEx,
+              exampleEs: normalizeSentenceText(translated),
+            };
+            SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+            return pair;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 5. Built-in curated dictionary examples (for English)
+  if (targetCode === 'en' && nativeCode === 'es') {
+    const builtin = BUILTIN_VOCABULARY[cleanWord.toLowerCase()];
+    if (
+      builtin?.exampleEn &&
+      builtin?.exampleEs &&
+      (!avoidExample || builtin.exampleEn.toLowerCase() !== avoidExample.toLowerCase())
+    ) {
+      const pair = { exampleEn: builtin.exampleEn, exampleEs: builtin.exampleEs };
+      SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+      return pair;
+    }
+  }
+
+  // 6. Clean everyday structured fallback + faithful machine translation (never corporate filler)
+  const variantOffset = forceRefresh ? Math.floor(Math.random() * 4) + 1 : 0;
   if (targetCode === 'en') {
-    const fallbackEn = createAuthenticEnglishSentence(cleanWord, pos);
-    const fallbackEs = await translateText(fallbackEn, 'en', nativeCode);
+    let fallbackEn = createAuthenticEnglishSentence(cleanWord, pos, variantOffset);
+    if (avoidExample && fallbackEn.toLowerCase() === avoidExample.toLowerCase()) {
+      fallbackEn = createAuthenticEnglishSentence(cleanWord, pos, variantOffset + 1);
+    }
+    const fallbackEs = online ? await translateText(fallbackEn, 'en', nativeCode) : '';
     const pair = {
       exampleEn: fallbackEn,
-      exampleEs: fallbackEs || generateNaturalSentencePairSync(cleanWord, pos || 'Sustantivo', translation).exampleEs,
-    };
-    SENTENCE_PAIR_CACHE.set(cacheKey, pair);
-    return pair;
-  } else {
-    const baseEs = translation
-      ? `Hoy aprendí cómo usar la expresión "${translation.split(/[\/,;]/)[0].trim()}" en una conversación real.`
-      : `Hoy aprendí cómo usar "${cleanWord}" en una conversación cotidiana.`;
-    const translatedTarget = await translateText(baseEs, nativeCode, targetCode);
-    const pair = {
-      exampleEn: translatedTarget || cleanWord,
-      exampleEs: baseEs,
+      exampleEs:
+        fallbackEs && fallbackEs.toLowerCase() !== fallbackEn.toLowerCase()
+          ? normalizeSentenceText(fallbackEs)
+          : generateNaturalSentencePairSync(cleanWord, pos || 'Sustantivo', translation).exampleEs,
     };
     SENTENCE_PAIR_CACHE.set(cacheKey, pair);
     return pair;
   }
+
+  // Non-English target fallback: translate a natural everyday English gloss into BOTH target & native
+  // (never mix target-language word inside an English sentence!)
+  if (online) {
+    try {
+      const englishGloss = await translateText(cleanWord, targetCode, 'en');
+      const cleanGloss = (englishGloss || '').replace(/^to\s+/i, '').replace(/[.!,?]$/, '').trim();
+      if (cleanGloss && cleanGloss.toLowerCase() !== cleanWord.toLowerCase()) {
+        const baseEn = createAuthenticEnglishSentence(cleanGloss, pos, variantOffset);
+        const [sentenceTarget, sentenceNative] = await Promise.all([
+          translateText(baseEn, 'en', targetCode),
+          nativeCode === 'en' ? Promise.resolve(baseEn) : translateText(baseEn, 'en', nativeCode),
+        ]);
+        if (sentenceTarget && sentenceNative) {
+          const pair = {
+            exampleEn: normalizeSentenceText(sentenceTarget),
+            exampleEs: normalizeSentenceText(sentenceNative),
+          };
+          SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+          return pair;
+        }
+      }
+    } catch {}
+  }
+
+  const primaryTrans = (translation || cleanWord).split(/[\/,;]/)[0].trim();
+  const baseNative = `Hoy practiqué la palabra "${primaryTrans}" en una conversación cotidiana.`;
+  const translatedTarget = online ? await translateText(baseNative, nativeCode, targetCode) : cleanWord;
+  const pair = {
+    exampleEn: normalizeSentenceText(translatedTarget || cleanWord),
+    exampleEs: baseNative,
+  };
+  SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+  return pair;
 }
 
-// Ultra-fast translation helper with multi-tier caching and parallel/fallback providers (<100ms)
+// Accurate translation helper supporting both single words AND full sentences without truncating punctuation
 export async function translateText(
   text: string,
   fromLang: string = 'en',
@@ -1282,74 +1465,91 @@ export async function translateText(
   if (!clean) return '';
   if (!networkService.isOnline()) return clean;
 
+  const isSentence = clean.includes(' ') || clean.length > 24;
   const cacheKey = `${fromLang}:${toLang}:${clean.toLowerCase()}`;
   if (TRANSLATION_CACHE.has(cacheKey)) {
     return TRANSLATION_CACHE.get(cacheKey)!;
   }
 
-  // 1. Instant check in local built-in dictionary (0ms)
-  if (fromLang === 'en' && toLang === 'es' && BUILTIN_VOCABULARY[clean.toLowerCase()]) {
-    const res = BUILTIN_VOCABULARY[clean.toLowerCase()].translation;
-    if (res) {
-      TRANSLATION_CACHE.set(cacheKey, res);
-      return res;
+  // 1. Instant check in local built-in dictionary for single terms (0ms)
+  if (!isSentence) {
+    if (fromLang === 'en' && toLang === 'es' && BUILTIN_VOCABULARY[clean.toLowerCase()]) {
+      const res = BUILTIN_VOCABULARY[clean.toLowerCase()].translation;
+      if (res) {
+        TRANSLATION_CACHE.set(cacheKey, res);
+        return res;
+      }
+    }
+    if (fromLang === 'es' && toLang === 'en' && BUILTIN_SPANISH_INDEX.has(clean.toLowerCase())) {
+      const enKey = BUILTIN_SPANISH_INDEX.get(clean.toLowerCase())!.enWord;
+      const capitalized = enKey.charAt(0).toUpperCase() + enKey.slice(1);
+      TRANSLATION_CACHE.set(cacheKey, capitalized);
+      return capitalized;
     }
   }
-  if (fromLang === 'es' && toLang === 'en' && BUILTIN_SPANISH_INDEX.has(clean.toLowerCase())) {
-    const enKey = BUILTIN_SPANISH_INDEX.get(clean.toLowerCase())!.enWord;
-    const capitalized = enKey.charAt(0).toUpperCase() + enKey.slice(1);
-    TRANSLATION_CACHE.set(cacheKey, capitalized);
-    return capitalized;
-  }
 
-  // 2. Ultra-fast Google Clients5 API (typically 40ms - 80ms)
+  // 2. Primary: Google Translate single endpoint (most accurate for full sentences & CORS-friendly)
   try {
     const sl = fromLang === 'auto' ? 'auto' : fromLang;
-    const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${toLang}&q=${encodeURIComponent(clean)}`;
-    const res = await fetchWithTimeout(url, {}, 850);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && typeof data[0] === 'string' && data[0].trim()) {
-        const trans = data[0].trim();
-        TRANSLATION_CACHE.set(cacheKey, trans);
-        return trans;
-      }
-    }
-  } catch (e) {}
-
-  // 3. Fallback: MyMemory API (typically 120ms - 250ms)
-  try {
-    const pair = `${fromLang === 'auto' ? 'en' : fromLang}|${toLang}`;
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${pair}`;
-    const res = await fetchWithTimeout(url, {}, 1000);
-    if (res.ok) {
-      const data = await res.json();
-      const txt = data?.responseData?.translatedText;
-      if (txt && !txt.includes('MYMEMORY WARNING')) {
-        const cleaned = txt.split(/[,;\/]/)[0].replace(/[.!]$/, '').trim();
-        if (cleaned) {
-          TRANSLATION_CACHE.set(cacheKey, cleaned);
-          return cleaned;
-        }
-      }
-    }
-  } catch (e) {}
-
-  // 4. Secondary fallback: Google Translate single endpoint
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${fromLang}&tl=${toLang}&dt=t&q=${encodeURIComponent(clean)}`;
-    const res = await fetchWithTimeout(url, {}, 900);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${toLang}&dt=t&q=${encodeURIComponent(clean)}`;
+    const res = await fetchWithTimeout(url, {}, 2800);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data?.[0])) {
-        const translated = data[0].map((item: any) => item[0]).join('').trim();
+        const translated = data[0]
+          .map((item: any) => (Array.isArray(item) && typeof item[0] === 'string' ? item[0] : ''))
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (translated) {
           TRANSLATION_CACHE.set(cacheKey, translated);
           return translated;
         }
       }
     }
-  } catch (e) {}
+  } catch {}
+
+  // 3. Fallback 1: Google Clients5 endpoint (handles both flat string[] and nested [string, lang][] shapes)
+  try {
+    const sl = fromLang === 'auto' ? 'auto' : fromLang;
+    const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${toLang}&q=${encodeURIComponent(clean)}`;
+    const res = await fetchWithTimeout(url, {}, 1600);
+    if (res.ok) {
+      const data = await res.json();
+      let trans = '';
+      if (Array.isArray(data)) {
+        if (typeof data[0] === 'string') {
+          trans = data[0].trim();
+        } else if (Array.isArray(data[0]) && typeof data[0][0] === 'string') {
+          trans = data[0][0].trim();
+        }
+      }
+      if (trans) {
+        TRANSLATION_CACHE.set(cacheKey, trans);
+        return trans;
+      }
+    }
+  } catch {}
+
+  // 4. Fallback 2: MyMemory API (PRESERVES full sentences, commas, and punctuation!)
+  try {
+    const pair = `${fromLang === 'auto' ? 'en' : fromLang}|${toLang}`;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${pair}`;
+    const res = await fetchWithTimeout(url, {}, 2200);
+    if (res.ok) {
+      const data = await res.json();
+      const txt = typeof data?.responseData?.translatedText === 'string' ? data.responseData.translatedText.trim() : '';
+      if (txt && !txt.includes('MYMEMORY WARNING')) {
+        const cleaned = isSentence
+          ? txt.replace(/\s+/g, ' ').trim()
+          : txt.split(/[,;\/]/)[0].replace(/[.!]$/, '').trim();
+        if (cleaned) {
+          TRANSLATION_CACHE.set(cacheKey, cleaned);
+          return cleaned;
+        }
+      }
+    }
+  } catch {}
 
   return clean;
 }
@@ -1507,26 +1707,94 @@ export function detectQuickPartOfSpeech(word: string): PartOfSpeech | null {
   return null;
 }
 
-// Searches Tatoeba for authentic bilingual human-reviewed sentences
-async function fetchTatoebaSentence(word: string): Promise<{ exampleEn: string; exampleEs?: string } | null> {
+const TATOEBA_ISO3_MAP: Record<string, string> = {
+  en: 'eng',
+  es: 'spa',
+  fr: 'fra',
+  de: 'deu',
+  it: 'ita',
+  pt: 'por',
+  ru: 'rus',
+  zh: 'cmn',
+  ja: 'jpn',
+  ar: 'ara',
+};
+
+// Searches Tatoeba for authentic, human-reviewed bilingual sentences in any supported language pair
+async function fetchTatoebaSentence(
+  word: string,
+  targetLangCode: string = 'en',
+  nativeLangCode: string = 'es',
+  avoidExample?: string
+): Promise<{ exampleEn: string; exampleEs?: string } | null> {
+  const clean = word.trim();
+  if (!clean) return null;
+
+  const fromIso = TATOEBA_ISO3_MAP[targetLangCode.toLowerCase()] || 'eng';
+  const toIso = TATOEBA_ISO3_MAP[nativeLangCode.toLowerCase()] || 'spa';
+  const normAvoid = (avoidExample || '').trim().toLowerCase();
+
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1600);
-    const res = await fetch(
-      `https://tatoeba.org/en/api_v0/search?from=eng&to=spa&query=${encodeURIComponent(word.toLowerCase().trim())}`,
-      { signal: controller.signal }
-    );
+    const timeout = setTimeout(() => controller.abort(), 2400);
+    const url = `https://tatoeba.org/en/api_v0/search?from=${fromIso}&to=${toIso}&query=${encodeURIComponent(clean)}&sort=relevance`;
+    const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timeout);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data?.results) && data.results.length > 0) {
-        const regex = new RegExp(`\\b${word}\\b`, 'i');
-        const match = data.results.find((r: any) => r.text && regex.test(r.text));
-        if (match) {
-          const trans = match.translations?.[0]?.[0]?.text;
-          return { exampleEn: match.text, exampleEs: trans };
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    if (!Array.isArray(data?.results) || data.results.length === 0) return null;
+
+    const primaryToken = clean.split(/[\/,;]/)[0].trim();
+    const escaped = escapeRegex(primaryToken);
+    const boundaryRegex = /^[a-zA-Z0-9\s'-]+$/.test(primaryToken)
+      ? new RegExp(`\\b${escaped}\\b`, 'i')
+      : new RegExp(escaped, 'i');
+
+    const scored: { exampleEn: string; exampleEs?: string; score: number }[] = [];
+
+    for (const r of data.results) {
+      if (!r?.text || typeof r.text !== 'string') continue;
+      const text = normalizeSentenceText(r.text);
+      if (!text) continue;
+      if (normAvoid && text.toLowerCase() === normAvoid) continue;
+      if (!boundaryRegex.test(text)) continue;
+
+      const wordsCount = text.split(/\s+/).length;
+      if (wordsCount < 3 || wordsCount > 20) continue;
+
+      // Locate direct human translation in target native language
+      let directTrans: string | undefined;
+      if (Array.isArray(r.translations)) {
+        for (const group of r.translations) {
+          if (!Array.isArray(group)) continue;
+          const matchTrans = group.find(
+            (t: any) =>
+              t &&
+              typeof t.text === 'string' &&
+              t.text.trim() &&
+              (!t.lang || t.lang === toIso)
+          );
+          if (matchTrans) {
+            directTrans = normalizeSentenceText(matchTrans.text);
+            break;
+          }
         }
       }
+
+      let score = 0;
+      if (directTrans) score += 40;
+      if (wordsCount >= 5 && wordsCount <= 12) score += 20;
+      else if (wordsCount <= 16) score += 10;
+      if (/[.!?]$/.test(text)) score += 5;
+      if (!/["«»()[\]]/.test(text)) score += 4;
+
+      scored.push({ exampleEn: text, exampleEs: directTrans, score });
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    if (scored.length > 0) {
+      return { exampleEn: scored[0].exampleEn, exampleEs: scored[0].exampleEs };
     }
   } catch {}
   return null;
@@ -1657,24 +1925,26 @@ export function generateNaturalSentencePairSync(
         : `Necesitamos llevarlo a cabo tan pronto como terminemos esta tarea.`,
     };
   } else {
-    // Nouns
+    // Nouns (everyday offline fallback)
     const primaryEs = esWord ? esWord.split(/[\/,;]/)[0].trim() : '';
+    const useAn = /^[aeiou]/i.test(w);
+    const article = useAn ? 'an' : 'a';
     const tEn = [
-      `She found a very interesting book about the ${w}.`,
-      `The team analyzed the importance of the ${w} in detail.`,
-      `We need to examine this ${w} carefully to understand how it works.`,
-      `Understanding the concept of this ${w} will help us succeed.`,
+      `I saw ${article} ${w} on my way home this afternoon.`,
+      `She brought the ${w} with her before leaving the house.`,
+      `Where did you put the ${w} we used yesterday?`,
+      `He asked me about the ${w} during our conversation.`,
     ];
     const tEs = primaryEs ? [
-      `Ella encontró un libro muy interesante sobre el tema (${primaryEs}).`,
-      `El equipo analizó la importancia de este aspecto (${primaryEs}) en detalle.`,
-      `Necesitamos examinar esto (${primaryEs}) detenidamente para entender cómo funciona.`,
-      `Comprender el concepto de esto (${primaryEs}) nos ayudará a tener éxito.`,
+      `Vi ${primaryEs} de camino a casa esta tarde.`,
+      `Ella llevó ${primaryEs} antes de salir de casa.`,
+      `¿Dónde pusiste ${primaryEs} que usamos ayer?`,
+      `Él me preguntó por ${primaryEs} durante nuestra conversación.`,
     ] : [
-      `Ella encontró un libro muy interesante sobre este tema.`,
-      `El equipo analizó la importancia de este aspecto en detalle.`,
-      `Necesitamos examinar este asunto detenidamente para entender cómo funciona.`,
-      `Comprender este concepto nos ayudará a tener éxito.`,
+      `Vi esto de camino a casa esta tarde.`,
+      `Ella lo llevó consigo antes de salir de casa.`,
+      `¿Dónde pusiste lo que usamos ayer?`,
+      `Él me preguntó al respecto durante nuestra conversación.`,
     ];
     const idx = hash % tEn.length;
     pair = { exampleEn: tEn[idx], exampleEs: tEs[idx] };
@@ -2021,15 +2291,13 @@ export function getInstantEnrichmentSync(
   }
 
   // Instant structural estimates for novel English words (0ms)
+  // Do NOT prefill generic placeholder sentences; wait for autoEnrichWord (AI / Tatoeba / DictionaryAPI)
   const pos = detectQuickPartOfSpeech(clean) || 'Sustantivo';
-  const pair = generateNaturalSentencePairSync(clean, pos);
   return {
     word: rawWord.trim().charAt(0).toUpperCase() + rawWord.trim().slice(1),
     partOfSpeech: pos,
     ipa: phon.ipa,
     phoneticGuide: phon.phoneticGuide,
-    exampleEn: pair.exampleEn,
-    exampleEs: pair.exampleEs,
   };
 }
 
@@ -2108,15 +2376,12 @@ export async function autoEnrichWord(
     } catch (e) {}
 
     if (!pair || !pair.exampleEn || !pair.exampleEs) {
-      // Fallback: build a simple sentence in native language and translate to target language
-      const fallbackEnSentence = createAuthenticEnglishSentence(finalTargetWord.toLowerCase(), finalPos);
-      const [sentenceTarget, sentenceNative] = await Promise.all([
-        tLang === 'en' ? Promise.resolve(fallbackEnSentence) : translateText(fallbackEnSentence, 'en', tLang),
-        nLang === 'en' ? Promise.resolve(fallbackEnSentence) : translateText(fallbackEnSentence, 'en', nLang),
-      ]);
+      const primaryNative = finalNativeWord.split(/[\/,;]/)[0].trim();
+      const baseNative = `Hoy practiqué "${primaryNative}" en una conversación cotidiana.`;
+      const sentenceTarget = await translateText(baseNative, nLang, tLang);
       pair = {
-        exampleEn: sentenceTarget || finalTargetWord,
-        exampleEs: sentenceNative || finalNativeWord,
+        exampleEn: normalizeSentenceText(sentenceTarget || finalTargetWord),
+        exampleEs: baseNative,
       };
     }
 
@@ -2304,7 +2569,7 @@ export async function autoEnrichWord(
       ? fetchWithTimeout(
           `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`,
           {},
-          650
+          1800
         )
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -2344,43 +2609,22 @@ export async function autoEnrichWord(
   const finalIpa = foundIpa || phon.ipa;
   const finalGuide = foundIpa ? ipaToPhoneticGuide(foundIpa, clean) : phon.phoneticGuide;
 
-  // Generate authentic sentence pair: check dictionary examples first, then generate & translate
+  // Generate authentic sentence pair: prefer POS-matched dictionary example, then AI / Tatoeba / faithful fallback
   let pair: { exampleEn: string; exampleEs: string } | null = null;
 
-  let foundDictExample = '';
-  if (Array.isArray(dictData) && dictData.length > 0) {
-    for (const item of dictData) {
-      if (Array.isArray(item.meanings)) {
-        for (const m of item.meanings) {
-          if (Array.isArray(m.definitions)) {
-            for (const def of m.definitions) {
-              if (def.example && typeof def.example === 'string' && def.example.trim()) {
-                const ex = def.example.trim();
-                if (new RegExp(`\\b${clean}\\b`, 'i').test(ex)) {
-                  foundDictExample = ex.charAt(0).toUpperCase() + ex.slice(1);
-                  break;
-                }
-              }
-            }
-          }
-          if (foundDictExample) break;
-        }
-      }
-      if (foundDictExample) break;
-    }
-  }
+  const foundDictExample = extractBestDictionaryExample(dictData, clean, finalPos);
 
   if (foundDictExample) {
     const transEs = await translateText(foundDictExample, 'en', 'es');
     if (transEs && transEs.toLowerCase() !== foundDictExample.toLowerCase()) {
-      pair = { exampleEn: foundDictExample, exampleEs: transEs };
+      pair = { exampleEn: foundDictExample, exampleEs: normalizeSentenceText(transEs) };
     }
   }
 
   if (!pair) {
     try {
-      pair = await generateExampleSentencesWithAI(clean, finalTranslation, finalPos);
-    } catch (e) {}
+      pair = await generateExampleSentencesWithAI(clean, finalTranslation, finalPos, undefined, 'en', 'es');
+    } catch {}
   }
 
   if (!pair || !pair.exampleEn || !pair.exampleEs) {
@@ -2388,7 +2632,10 @@ export async function autoEnrichWord(
     const sentenceEs = await translateText(sentenceEn, 'en', 'es');
     pair = {
       exampleEn: sentenceEn,
-      exampleEs: sentenceEs || generateNaturalSentencePairSync(clean, finalPos, finalTranslation).exampleEs,
+      exampleEs:
+        sentenceEs && sentenceEs.toLowerCase() !== sentenceEn.toLowerCase()
+          ? normalizeSentenceText(sentenceEs)
+          : generateNaturalSentencePairSync(clean, finalPos, finalTranslation).exampleEs,
     };
   }
 

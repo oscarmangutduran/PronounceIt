@@ -136,13 +136,31 @@ export const enrichVocabularyWithAi = onCall<EnrichWordRequest, Promise<EnrichWo
     const sourceLang = data.sourceLang === 'es' ? 'es' : 'en';
     const targetLabel = resolveLanguageName(data.targetLanguage, 'English');
     const nativeLabel = resolveLanguageName(data.nativeLanguage, 'Spanish');
+    const translationHint = sanitizeInput(data.translationHint, 80);
+    const posHint = sanitizeInput(data.partOfSpeechHint, 40);
+    const avoidExample = sanitizeInput(data.avoidExample, 200);
 
     logger.info(`[AI Service] enrichVocabularyWithAi uid=${uid} word="${cleanWord}"`);
+
+    const contextHints = [
+      translationHint ? `- Intended meaning/translation: "${translationHint}". Match this exact sense.` : '',
+      posHint ? `- Grammatical role: ${posHint}. Use the word strictly with this part of speech.` : '',
+      avoidExample ? `- Do NOT repeat or paraphrase this previous example: "${avoidExample}". Create a fresh everyday context.` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const sentenceQualityRules = `Sentence quality rules (CRITICAL):
+- exampleEn MUST be a concrete, natural, everyday ${targetLabel} sentence (6 to 15 words) that clearly shows the real-world meaning of the word in context.
+- NEVER write generic, vague, or corporate filler templates (e.g. "Understanding the concept of...", "The team analyzed...", "She presented a detailed analysis of...").
+- exampleEs MUST be a completely accurate, idiomatic, word-for-word faithful ${nativeLabel} translation of exampleEn (same tense, subject, and nuance).
+${contextHints}`;
 
     const prompt =
       sourceLang === 'es'
         ? `Act as an expert bilingual lexicographer and ${targetLabel} teacher for ${nativeLabel} speakers.
 Analyze this ${nativeLabel} term and return its best ${targetLabel} dictionary entry: "${cleanWord}".
+${sentenceQualityRules}
 Respond strictly with valid JSON (no markdown fences):
 {
   "word": "Best ${targetLabel} word or short phrase (Capitalized)",
@@ -153,13 +171,14 @@ Respond strictly with valid JSON (no markdown fences):
   "alternatives": ["Alternative ${targetLabel} translation 1"],
   "definition": "Concise definition in ${nativeLabel}",
   "partOfSpeech": "Sustantivo | Verbo | Adjetivo | Adverbio | Preposición | Conjunción | Pronombre | Interjección",
-  "exampleEn": "Natural modern ${targetLabel} sentence using the word",
-  "exampleEs": "Accurate fluent ${nativeLabel} translation of that sentence",
+  "exampleEn": "Natural, concrete everyday ${targetLabel} sentence using the word",
+  "exampleEs": "Accurate, natural ${nativeLabel} translation of exampleEn",
   "pronunciationTips": ["Tip 1 in ${nativeLabel}", "Tip 2 in ${nativeLabel}"],
   "difficulty": "A1" | "A2" | "B1" | "B2" | "C1" | "C2"
 }`
         : `Act as an expert bilingual lexicographer and ${targetLabel} teacher for ${nativeLabel} speakers.
 Analyze this ${targetLabel} word or phrase: "${cleanWord}".
+${sentenceQualityRules}
 Respond strictly with valid JSON (no markdown fences):
 {
   "word": "${cleanWord}",
@@ -170,8 +189,8 @@ Respond strictly with valid JSON (no markdown fences):
   "alternatives": ["Alternative ${nativeLabel} translation 1"],
   "definition": "Concise definition in ${nativeLabel}",
   "partOfSpeech": "Sustantivo | Verbo | Adjetivo | Adverbio | Preposición | Conjunción | Pronombre | Interjección",
-  "exampleEn": "Natural modern ${targetLabel} sentence using the word",
-  "exampleEs": "Accurate fluent ${nativeLabel} translation of that sentence",
+  "exampleEn": "Natural, concrete everyday ${targetLabel} sentence using the word",
+  "exampleEs": "Accurate, natural ${nativeLabel} translation of exampleEn",
   "pronunciationTips": ["Tip 1 in ${nativeLabel}", "Tip 2 in ${nativeLabel}"],
   "difficulty": "A1" | "A2" | "B1" | "B2" | "C1" | "C2"
 }`;
