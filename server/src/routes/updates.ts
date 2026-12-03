@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { requireAdminKey } from '../middleware/auth.js';
+import { requireAdminKey, requireCronOrAdminAuth } from '../middleware/auth.js';
 import {
   checkAndNotifyVersionUpdate,
   getUpdateStatus,
@@ -11,10 +11,13 @@ import {
   generateUsersExcelBuffer,
 } from '../services/excelReportService.js';
 import {
+  DEFAULT_REPORT_RECIPIENT,
   sendUsersPdfReportEmail,
   generateUsersPdfBuffer,
   sendDeletedUsersPdfReportEmail,
   generateDeletedUsersPdfBuffer,
+  sendMonthlyCombinedPdfReportEmail,
+  generateMonthlyCombinedPdfBuffer,
 } from '../services/pdfReportService.js';
 import {
   checkAndSendMonthlyReportIfDue,
@@ -23,7 +26,23 @@ import {
 
 const router = Router();
 
-// Todas las rutas de informes PII y envíos masivos requieren clave administrativa (x-admin-key)
+/**
+ * GET /api/updates/cron-monthly-report
+ * Endpoint invocado automáticamente por Vercel Cron el día 1 de cada mes (08:00 UTC).
+ * Acepta Authorization: Bearer <CRON_SECRET> o cabecera x-admin-key.
+ */
+router.get('/cron-monthly-report', requireCronOrAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const force = req.query.force === 'true';
+    const result = await checkAndSendMonthlyReportIfDue({ force });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('Error en cron mensual de altas y bajas:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Error interno en cron mensual' });
+  }
+});
+
+// Todas las demás rutas de informes PII y envíos masivos requieren clave administrativa (x-admin-key)
 router.use(requireAdminKey);
 
 /**
@@ -166,15 +185,46 @@ router.get('/download-users-pdf', async (_req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/updates/send-monthly-pdf
+ * Genera y envía el PDF mensual unificado (usuarios de alta + bajas) a hola@oscarmangutdev.es
+ */
+router.post('/send-monthly-pdf', async (req: Request, res: Response) => {
+  try {
+    const { email = DEFAULT_REPORT_RECIPIENT } = req.body || {};
+    const result = await sendMonthlyCombinedPdfReportEmail(email);
+    res.json(result);
+  } catch (err: any) {
+    console.error('Error al enviar informe PDF mensual unificado:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Error al generar/enviar PDF mensual' });
+  }
+});
+
+/**
+ * GET /api/updates/download-monthly-pdf
+ * Descarga directamente el archivo PDF unificado (altas + bajas)
+ */
+router.get('/download-monthly-pdf', async (_req: Request, res: Response) => {
+  try {
+    const { buffer, filename } = await generateMonthlyCombinedPdfBuffer();
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.send(buffer);
+  } catch (err: any) {
+    console.error('Error al descargar PDF mensual unificado:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Error al generar PDF mensual' });
+  }
+});
+
+/**
  * POST /api/updates/trigger-monthly-report
- * Permite forzar el disparo del informe mensual del día 1 (altas)
+ * Permite forzar el disparo del informe mensual del día 1 (altas + bajas en PDF)
  */
 router.post('/trigger-monthly-report', async (_req: Request, res: Response) => {
   try {
     const result = await checkAndSendMonthlyReportIfDue({ force: true });
     res.json({ success: true, ...result });
   } catch (err: any) {
-    console.error('Error al disparar informe mensual de altas:', err);
+    console.error('Error al disparar informe mensual de altas y bajas:', err);
     res.status(500).json({ success: false, error: err?.message || 'Error interno' });
   }
 });

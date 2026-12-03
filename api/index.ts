@@ -24,6 +24,7 @@ async function getApp() {
   const { default: testsRoutes } = await import('../server/src/routes/tests.js');
   const { default: discordRoutes } = await import('../server/src/routes/discord.js');
   const { default: notionRoutes } = await import('../server/src/routes/notion.js');
+  const { default: updatesRoutes } = await import('../server/src/routes/updates.js');
 
   const app = express();
 
@@ -85,6 +86,8 @@ async function getApp() {
   app.use('/discord', discordRoutes as any);
   app.use('/api/notion', notionRoutes as any);
   app.use('/notion', notionRoutes as any);
+  app.use('/api/updates', updatesRoutes as any);
+  app.use('/updates', updatesRoutes as any);
 
   // Error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

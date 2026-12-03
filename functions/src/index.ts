@@ -314,8 +314,33 @@ export const deleteUserAccount = onCall<DeleteUserAccountRequest, Promise<Delete
     logger.info(`[Account] Solicitud de eliminación para el UID: ${uid}`);
 
     try {
-      // 1. Eliminación recursiva segura (sin límite de 500 operaciones por batch)
       const userRef = db.collection('users').doc(uid);
+
+      // 0. Registrar histórico de baja en colección privada del servidor (deleted_users)
+      try {
+        const [userSnap, authRecord] = await Promise.all([
+          userRef.get().catch(() => null),
+          auth.getUser(uid).catch(() => null),
+        ]);
+        const userData = userSnap?.exists ? userSnap.data() || {} : {};
+        await db
+          .collection('deleted_users')
+          .doc(uid)
+          .set(
+            {
+              id: uid,
+              email: userData.email || authRecord?.email || '',
+              username: userData.username || userData.full_name || authRecord?.displayName || 'Usuario',
+              created_at: userData.created_at || authRecord?.metadata?.creationTime || null,
+              deleted_at: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+      } catch (archiveErr) {
+        logger.warn(`[Account] No se pudo archivar baja para ${uid}:`, archiveErr);
+      }
+
+      // 1. Eliminación recursiva segura (sin límite de 500 operaciones por batch)
       await db.recursiveDelete(userRef);
 
       // 2. Limpiar historial en la colección global test_history si existiera

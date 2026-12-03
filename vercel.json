@@ -6,6 +6,12 @@
       "maxDuration": 60
     }
   },
+  "crons": [
+    {
+      "path": "/api/updates/cron-monthly-report",
+      "schedule": "0 8 1 * *"
+    }
+  ],
   "redirects": [
     {
       "source": "/PronounceIt.apk",

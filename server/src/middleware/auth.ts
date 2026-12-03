@@ -125,6 +125,30 @@ export function requireAdminKey(req: Request, res: Response, next: NextFunction)
 }
 
 /**
+ * Middleware para endpoints ejecutados por Vercel Cron (Authorization: Bearer <CRON_SECRET>)
+ * o manualmente por administradores (x-admin-key: <ADMIN_API_KEY>).
+ */
+export function requireCronOrAdminAuth(req: Request, res: Response, next: NextFunction): void {
+  const cronSecret = (process.env.CRON_SECRET || '').trim();
+  const authHeader = req.headers.authorization || '';
+
+  if (cronSecret && authHeader.startsWith('Bearer ')) {
+    const providedToken = authHeader.slice(7).trim();
+    const expectedBuf = Buffer.from(cronSecret, 'utf8');
+    const providedBuf = Buffer.from(providedToken, 'utf8');
+    if (
+      expectedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      next();
+      return;
+    }
+  }
+
+  requireAdminKey(req, res, next);
+}
+
+/**
  * Genera un token JWT firmado para un usuario.
  */
 export function signToken(payload: AuthPayload): string {
