@@ -27,9 +27,29 @@ async function getApp() {
 
   const app = express();
 
+  const allowedOrigins = new Set([
+    ...(process.env.CLIENT_ORIGIN || '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter((o) => o && o !== '*'),
+    'https://pronounceit-sand.vercel.app',
+  ]);
+
   app.use(
     cors({
-      origin: true,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (
+          process.env.NODE_ENV !== 'production' &&
+          (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))
+        ) {
+          return callback(null, true);
+        }
+        if (allowedOrigins.has(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origen CORS no permitido: ${origin}`));
+      },
       credentials: true,
     })
   );
@@ -69,7 +89,11 @@ async function getApp() {
   // Error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     console.error('Server Error:', err);
-    res.status(500).json({ error: 'Internal Server Error', message: err.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({
+      error: 'Internal Server Error',
+      ...(isProd ? {} : { message: err.message }),
+    });
   });
 
   appInstance = app;

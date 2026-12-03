@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { requireAdminKey } from '../middleware/auth.js';
 import {
   checkAndNotifyVersionUpdate,
   getUpdateStatus,
@@ -21,6 +22,9 @@ import {
 } from '../services/monthlyScheduler.js';
 
 const router = Router();
+
+// Todas las rutas de informes PII y envíos masivos requieren clave administrativa (x-admin-key)
+router.use(requireAdminKey);
 
 /**
  * GET /api/updates/status

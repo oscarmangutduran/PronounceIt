@@ -1,9 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { getDb, saveDb, WordRecord } from '../db.js';
 import crypto from 'crypto';
-import { optionalAuth } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
+
+// Todas las rutas de vocabulario exigen JWT válido y operan exclusivamente sobre req.user.userId
+router.use(requireAuth);
 
 function normalizeWordKey(value: string): string {
   return String(value || '')
@@ -15,16 +18,14 @@ function normalizeWordKey(value: string): string {
 }
 
 // GET /api/words
-router.get('/', optionalAuth, async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   try {
     const db = await getDb();
-    const { userId, category, level, search } = req.query;
+    const ownerId = req.user!.userId;
+    const { category, level, search } = req.query;
 
-    let result = [...db.words];
+    let result = db.words.filter((w) => w.userId === ownerId);
 
-    if (userId && typeof userId === 'string') {
-      result = result.filter((w) => w.userId === userId);
-    }
     if (category && typeof category === 'string' && category !== 'all') {
       result = result.filter((w) => w.category.toLowerCase() === category.toLowerCase());
     }
@@ -53,9 +54,10 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // POST /api/words
-router.post('/', optionalAuth, async (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response) => {
   try {
     const db = await getDb();
+    const ownerId = req.user!.userId;
     const {
       word,
       phonetic,
@@ -67,8 +69,7 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
       status,
       isFavorite,
       notes,
-      userId,
-    } = req.body;
+    } = req.body || {};
 
     if (!word || !translation) {
       return res.status(400).json({ error: 'La palabra y su traducción son campos requeridos.' });
@@ -76,9 +77,7 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
 
     const normIncoming = normalizeWordKey(word);
     const existingWord = db.words.find(
-      (w) =>
-        (w.userId || '') === (userId || '') &&
-        normalizeWordKey(w.word) === normIncoming
+      (w) => w.userId === ownerId && normalizeWordKey(w.word) === normIncoming
     );
 
     if (existingWord) {
@@ -90,16 +89,16 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
     }
 
     const newWord: WordRecord = {
-      id: req.body.id || 'w_' + crypto.randomUUID().slice(0, 8),
-      userId: userId || undefined,
-      word: word.trim(),
-      partOfSpeech: (req.body.partOfSpeech || 'Sustantivo').trim(),
-      phonetic: (phonetic || '').trim(),
-      translation: (translation || '').trim(),
-      example: (example || '').trim(),
-      exampleTranslation: (exampleTranslation || '').trim(),
-      category: (category || 'General').trim(),
-      level: (level || 'B1').trim(),
+      id: req.body.id || 'w_' + crypto.randomUUID().slice(0, 12),
+      userId: ownerId,
+      word: String(word).trim(),
+      partOfSpeech: String(req.body.partOfSpeech || 'Sustantivo').trim(),
+      phonetic: String(phonetic || '').trim(),
+      translation: String(translation || '').trim(),
+      example: String(example || '').trim(),
+      exampleTranslation: String(exampleTranslation || '').trim(),
+      category: String(category || 'General').trim(),
+      level: String(level || 'B1').trim(),
       status: status || 'learning',
       isFavorite: Boolean(isFavorite),
       notes: notes || '',
@@ -123,26 +122,27 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/words/bulk (For CSV imports or multi-word restore)
-router.post('/bulk', optionalAuth, async (req: Request, res: Response) => {
+// POST /api/words/bulk
+router.post('/bulk', async (req: Request, res: Response) => {
   try {
-    const { words, replaceAll, userId } = req.body;
+    const ownerId = req.user!.userId;
+    const { words, replaceAll } = req.body || {};
     if (!Array.isArray(words)) {
-      return res.status(400).json({ error: 'El cuerpo debe incluir un arreglo de palabras en la propiedad "words".' });
+      return res.status(400).json({
+        error: 'El cuerpo debe incluir un arreglo de palabras en la propiedad "words".',
+      });
     }
 
     const db = await getDb();
 
     if (replaceAll) {
-      if (userId) {
-        db.words = db.words.filter((w) => w.userId && w.userId !== userId);
-      } else {
-        db.words = [];
-      }
+      db.words = db.words.filter((w) => w.userId !== ownerId);
     }
 
     const existingKeys = new Set(
-      db.words.map((w) => `${w.userId || ''}::${normalizeWordKey(w.word)}`)
+      db.words
+        .filter((w) => w.userId === ownerId)
+        .map((w) => `${ownerId}::${normalizeWordKey(w.word)}`)
     );
 
     const mappedWords: WordRecord[] = [];
@@ -150,14 +150,13 @@ router.post('/bulk', optionalAuth, async (req: Request, res: Response) => {
       const cleanWord = String(item?.word || '').trim().replace(/\s+/g, ' ');
       const normKey = normalizeWordKey(cleanWord);
       if (!normKey) continue;
-      const effectiveUserId = userId || item.userId || '';
-      const compositeKey = `${effectiveUserId}::${normKey}`;
+      const compositeKey = `${ownerId}::${normKey}`;
       if (existingKeys.has(compositeKey)) continue;
       existingKeys.add(compositeKey);
 
       mappedWords.push({
-        id: item.id || 'w_' + crypto.randomUUID().slice(0, 8),
-        userId: userId || item.userId,
+        id: item.id || 'w_' + crypto.randomUUID().slice(0, 12),
+        userId: ownerId,
         word: cleanWord,
         partOfSpeech: String(item.partOfSpeech || 'Sustantivo').trim(),
         phonetic: String(item.phonetic || '').trim(),
@@ -180,10 +179,11 @@ router.post('/bulk', optionalAuth, async (req: Request, res: Response) => {
     db.words.push(...mappedWords);
     await saveDb();
 
+    const userTotal = db.words.filter((w) => w.userId === ownerId).length;
     return res.json({
       success: true,
       message: `Se importaron ${mappedWords.length} palabras correctamente.`,
-      totalWords: db.words.length,
+      totalWords: userTotal,
     });
   } catch (error) {
     console.error('Error en POST /api/words/bulk:', error);
@@ -192,20 +192,23 @@ router.post('/bulk', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // PUT /api/words/:id
-router.put('/:id', optionalAuth, async (req: Request, res: Response) => {
+router.put('/:id', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const { id } = req.params;
     const db = await getDb();
-    const index = db.words.findIndex((w) => w.id === id);
+    const index = db.words.findIndex((w) => w.id === id && w.userId === ownerId);
 
     if (index === -1) {
       return res.status(404).json({ error: 'Palabra no encontrada.' });
     }
 
+    const { userId: _ignoredUserId, id: _ignoredId, ...allowedUpdates } = req.body || {};
     db.words[index] = {
       ...db.words[index],
-      ...req.body,
-      id, // Preserve id
+      ...allowedUpdates,
+      id,
+      userId: ownerId,
       updated_at: new Date().toISOString(),
     };
 
@@ -222,12 +225,13 @@ router.put('/:id', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // DELETE /api/words/:id
-router.delete('/:id', optionalAuth, async (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const { id } = req.params;
     const db = await getDb();
     const initialLen = db.words.length;
-    db.words = db.words.filter((w) => w.id !== id);
+    db.words = db.words.filter((w) => !(w.id === id && w.userId === ownerId));
 
     if (db.words.length === initialLen) {
       return res.status(404).json({ error: 'Palabra no encontrada.' });
@@ -245,21 +249,17 @@ router.delete('/:id', optionalAuth, async (req: Request, res: Response) => {
   }
 });
 
-// DELETE /api/words (Delete all words)
-router.delete('/', optionalAuth, async (req: Request, res: Response) => {
+// DELETE /api/words (Borra únicamente las palabras del usuario autenticado)
+router.delete('/', async (req: Request, res: Response) => {
   try {
-    const { userId } = req.query;
+    const ownerId = req.user!.userId;
     const db = await getDb();
-    if (userId && typeof userId === 'string') {
-      db.words = db.words.filter((w) => w.userId && w.userId !== userId);
-    } else {
-      db.words = [];
-    }
+    db.words = db.words.filter((w) => w.userId !== ownerId);
     await saveDb();
     return res.json({
       success: true,
-      message: 'Todas las palabras han sido eliminadas.',
-      totalWords: db.words.length,
+      message: 'Todas tus palabras han sido eliminadas.',
+      totalWords: 0,
     });
   } catch (error) {
     console.error('Error en DELETE /api/words:', error);

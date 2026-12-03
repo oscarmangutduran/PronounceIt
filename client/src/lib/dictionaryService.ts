@@ -4,6 +4,11 @@ import { networkService } from './networkService';
 import { IRREGULAR_VERBS } from '../data/irregularVerbs';
 import { backendApi } from './apiClient';
 import { estimateCefrLevel } from './cefrLevel';
+import {
+  enrichVocabularySecurely,
+  translateTextSecurely,
+  isSecureAiAvailable,
+} from './functionsService';
 
 const IRREGULAR_VERB_SET = new Set<string>();
 const IRREGULAR_VERB_PHONETICS: Record<string, string> = {};
@@ -621,17 +626,14 @@ export function setPreferredTranslationProvider(_provider: TranslationProvider):
   // AI is the dedicated translation provider
 }
 
-// ─── Gemini API Key & Helpers ──────────────────────────────────────────────────
+// ─── Gemini AI (Secure Cloud Functions + optional user BYOK key) ───────────────
+// SEGURIDAD: Nunca leer EXPO_PUBLIC_GEMINI_API_KEY ni VITE_GEMINI_API_KEY del bundle.
 export function getGeminiApiKey(): string {
   try {
     const local = appStorage.getItem(GEMINI_STORAGE_KEY);
     if (local && local.trim()) return local.trim();
   } catch {}
-  return (
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-    process.env.VITE_GEMINI_API_KEY ||
-    DEFAULT_GEMINI_KEY
-  ).trim();
+  return DEFAULT_GEMINI_KEY;
 }
 
 export function setGeminiApiKey(key: string): void {
@@ -646,7 +648,7 @@ export function setGeminiApiKey(key: string): void {
 }
 
 export function isGeminiConfigured(): boolean {
-  return Boolean(getGeminiApiKey());
+  return isSecureAiAvailable() || Boolean(getGeminiApiKey());
 }
 
 export const GEMINI_AVAILABLE_MODELS = [
@@ -659,9 +661,37 @@ export const GEMINI_AVAILABLE_MODELS = [
 export async function testGeminiConnection(
   keyToTest?: string
 ): Promise<{ success: boolean; message: string; model?: string }> {
-  const apiKey = (keyToTest !== undefined ? keyToTest : getGeminiApiKey()).trim();
+  const explicitKey = (keyToTest || '').trim();
+
+  // 1. Ruta principal segura: Cloud Function v2 con GEMINI_API_KEY en Secret Manager
+  if (!explicitKey && isSecureAiAvailable()) {
+    try {
+      await enrichVocabularySecurely({
+        word: 'hello',
+        sourceLang: 'en',
+        targetLanguage: 'en',
+        nativeLanguage: 'es',
+      });
+      return {
+        success: true,
+        message: 'Conexión segura verificada a través de Firebase Cloud Functions (Secret Manager).',
+        model: 'cloud-function:gemini-2.5-flash',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'No se pudo conectar con la Cloud Function de IA.',
+      };
+    }
+  }
+
+  // 2. Modo BYOK opcional del usuario (clave en header x-goog-api-key, nunca en URL)
+  const apiKey = explicitKey || getGeminiApiKey();
   if (!apiKey) {
-    return { success: false, message: 'No se ha proporcionado ninguna clave API.' };
+    return {
+      success: false,
+      message: 'Inicia sesión con Firebase para usar la IA segura en la nube o configura tu clave personal.',
+    };
   }
 
   const models = GEMINI_AVAILABLE_MODELS;
@@ -671,10 +701,13 @@ export async function testGeminiConnection(
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 2500);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: 'Respond strictly with valid JSON: {"status": "ok"}' }] }],
@@ -726,13 +759,31 @@ export async function translateWithGemini(
   if (!clean) return '';
   if (!networkService.isOnline()) return clean;
 
-  const apiKey = (customApiKey !== undefined ? customApiKey : getGeminiApiKey()).trim();
-  if (!apiKey) return '';
-
   const cacheKey = `gemini:${fromLang}:${toLang}:${clean.toLowerCase()}`;
   if (TRANSLATION_CACHE.has(cacheKey)) {
     return TRANSLATION_CACHE.get(cacheKey)!;
   }
+
+  // 1. Vía segura prioritaria: Cloud Function v2 (GEMINI_API_KEY en Secret Manager)
+  if (!customApiKey && isSecureAiAvailable()) {
+    try {
+      const secureRes = await translateTextSecurely({
+        text: clean,
+        fromLang,
+        toLang,
+      });
+      if (secureRes?.translatedText) {
+        TRANSLATION_CACHE.set(cacheKey, secureRes.translatedText);
+        return secureRes.translatedText;
+      }
+    } catch (err) {
+      console.warn('[translateWithGemini] Cloud Function falló, evaluando fallback:', err);
+    }
+  }
+
+  // 2. Fallback BYOK opcional del usuario
+  const apiKey = (customApiKey !== undefined ? customApiKey : getGeminiApiKey()).trim();
+  if (!apiKey) return '';
 
   const fromLabel = fromLang === 'auto' ? 'source language' : getEnglishLangLabel(fromLang);
   const toLabel = getEnglishLangLabel(toLang);
@@ -745,10 +796,13 @@ ${clean}`;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
@@ -817,6 +871,46 @@ export async function queryGeminiForWord(
     return ENRICHMENT_CACHE.get(cacheKey)!;
   }
 
+  // 1. Vía segura prioritaria: Cloud Function v2 (sin API Key en el bundle)
+  if (!customApiKey && isSecureAiAvailable()) {
+    try {
+      const cf = await enrichVocabularySecurely({
+        word: clean,
+        sourceLang,
+        targetLanguage: targetCode,
+        nativeLanguage: nativeCode,
+      });
+      if (cf) {
+        const rawEnWord = (cf.word || clean).trim();
+        const capWord = rawEnWord.charAt(0).toUpperCase() + rawEnWord.slice(1);
+        const rawTrans = (cf.translation || clean).trim();
+        const capTrans = rawTrans.charAt(0).toUpperCase() + rawTrans.slice(1);
+        const pos = normalizePartOfSpeech(cf.partOfSpeech || 'noun');
+        const validLevels: WordLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+        const level: WordLevel = validLevels.includes(cf.difficulty) ? cf.difficulty : 'B1';
+        const result: AutoEnrichResult = {
+          word: capWord,
+          partOfSpeech: pos,
+          level,
+          ipa: (cf.phoneticIpa || `/${rawEnWord.toLowerCase()}/`).trim(),
+          phoneticGuide: (cf.phoneticGuide || `"${rawEnWord.toLowerCase()}"`).trim(),
+          phoneticNote: (cf.phoneticNote || cf.pronunciationTips?.[0] || 'Pronunciación estándar').trim(),
+          translation: capTrans,
+          alternatives: cf.alternatives && cf.alternatives.length > 0 ? cf.alternatives : undefined,
+          definition: (cf.definition || `Término utilizado como ${pos}`).trim(),
+          exampleEn: (cf.exampleEn || '').trim(),
+          exampleEs: (cf.exampleEs || '').trim(),
+          categoryGroup: '',
+          categorySub: '',
+        };
+        ENRICHMENT_CACHE.set(cacheKey, result);
+        return result;
+      }
+    } catch (err) {
+      console.warn('[queryGeminiForWord] Cloud Function falló, evaluando fallback:', err);
+    }
+  }
+
   const apiKey = (customApiKey !== undefined ? customApiKey : getGeminiApiKey()).trim();
   if (!apiKey) return null;
 
@@ -875,10 +969,13 @@ Return ONLY a valid JSON object with NO extra text or markdown:
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 4000);
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
@@ -1070,6 +1167,24 @@ export async function generateExampleSentencesWithAI(
     return SENTENCE_PAIR_CACHE.get(cacheKey)!;
   }
 
+  if (!customApiKey && isSecureAiAvailable()) {
+    try {
+      const cf = await enrichVocabularySecurely({
+        word: cleanWord,
+        sourceLang: 'en',
+        targetLanguage: targetCode,
+        nativeLanguage: nativeCode,
+      });
+      if (cf?.exampleEn && cf?.exampleEs) {
+        const pair = { exampleEn: cf.exampleEn.trim(), exampleEs: cf.exampleEs.trim() };
+        SENTENCE_PAIR_CACHE.set(cacheKey, pair);
+        return pair;
+      }
+    } catch (err) {
+      console.warn('[generateNaturalSentencePairWithAI] Cloud Function falló:', err);
+    }
+  }
+
   const apiKey = (customApiKey !== undefined ? customApiKey : getGeminiApiKey()).trim();
   const targetLabel = getEnglishLangLabel(targetCode);
   const nativeLabel = getEnglishLangLabel(nativeCode);
@@ -1093,10 +1208,13 @@ Requirements:
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3800);
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const response = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           signal: controller.signal,
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],

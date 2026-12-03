@@ -1,21 +1,42 @@
 /**
- * Tipos compartidos para las Firebase Cloud Functions de PronounceIt
+ * Tipos compartidos para las Firebase Cloud Functions v2 de PronounceIt
  */
+
+export type CefrDifficulty = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
 export interface EnrichWordRequest {
   word: string;
-  targetLanguage?: 'es' | 'en';
+  sourceLang?: 'en' | 'es';
+  targetLanguage?: string;
+  nativeLanguage?: string;
 }
 
 export interface EnrichWordResponse {
   word: string;
   phoneticIpa: string;
+  phoneticGuide: string;
+  phoneticNote: string;
   translation: string;
+  alternatives: string[];
+  definition: string;
   partOfSpeech: string;
   exampleEn: string;
   exampleEs: string;
   pronunciationTips: string[];
-  difficulty: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  difficulty: CefrDifficulty;
+  timestamp: string;
+}
+
+export interface TranslateTextRequest {
+  text: string;
+  fromLang?: string;
+  toLang?: string;
+}
+
+export interface TranslateTextResponse {
+  translatedText: string;
+  fromLang: string;
+  toLang: string;
   timestamp: string;
 }
 

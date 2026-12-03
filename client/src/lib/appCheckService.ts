@@ -1,10 +1,10 @@
 import { FirebaseApp } from 'firebase/app';
 
 /**
- * Servicio de inicialización de Firebase App Check
+ * Servicio de inicialización de Firebase App Check.
  * Protege los recursos de backend (Cloud Functions, Firestore, Cloud Storage)
- * asegurando que las peticiones provienen exclusivamente de tu app genuina
- * (Play Integrity en Android y DeviceCheck / App Attest en iOS).
+ * asegurando que las peticiones provienen exclusivamente de la app genuina
+ * (reCAPTCHA Enterprise en Web, Play Integrity en Android y App Attest en iOS).
  */
 
 export interface AppCheckConfig {
@@ -12,33 +12,46 @@ export interface AppCheckConfig {
   isDevelopment?: boolean;
 }
 
+let appCheckInitialized = false;
+
 /**
- * Inicializa App Check en el entorno Web o React Native Web
+ * Inicializa App Check en el entorno Web / React Native Web.
+ * Requiere EXPO_PUBLIC_RECAPTCHA_SITE_KEY (o VITE_RECAPTCHA_SITE_KEY) en el entorno.
  */
-export async function initializeClientAppCheck(app: FirebaseApp, config: AppCheckConfig = {}): Promise<void> {
-  // Evitar ejecución en entornos sin navegador (SSR o testing)
-  if (typeof window === 'undefined') return;
+export async function initializeClientAppCheck(
+  app: FirebaseApp,
+  config: AppCheckConfig = {}
+): Promise<void> {
+  if (appCheckInitialized || typeof window === 'undefined') return;
+
+  const siteKey = (
+    process.env.EXPO_PUBLIC_RECAPTCHA_SITE_KEY ||
+    (process.env as Record<string, string | undefined>).VITE_RECAPTCHA_SITE_KEY ||
+    ''
+  ).trim();
+
+  if (!siteKey) {
+    console.info(
+      '[AppCheck] EXPO_PUBLIC_RECAPTCHA_SITE_KEY no configurada; omitiendo inicialización Web de App Check.'
+    );
+    return;
+  }
 
   try {
-    const { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } = await import('firebase/app-check');
+    const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
 
-    // Configuración de Token de Depuración para entornos de desarrollo/emulador
     if (config.isDevelopment || process.env.NODE_ENV === 'development') {
-      // Activa el modo debug en la consola para obtener el debug token
-      // y registrarlo en Firebase Console > App Check > Apps > Manage debug tokens
       (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = config.debugToken || true;
-      console.info('[AppCheck] Modo depuración activado.');
+      console.info('[AppCheck] Modo depuración activado para desarrollo local.');
     }
-
-    // Proveedor web con ReCaptcha Enterprise o Custom Provider
-    const siteKey = (process.env as any).VITE_RECAPTCHA_SITE_KEY || '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI'; // Clave de test o configurada
 
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(siteKey),
       isTokenAutoRefreshEnabled: true,
     });
 
-    console.info('[AppCheck] Inicializado correctamente en el cliente web.');
+    appCheckInitialized = true;
+    console.info('[AppCheck] Inicializado correctamente en cliente web.');
   } catch (err) {
     console.warn('[AppCheck] Advertencia al inicializar App Check:', err);
   }
@@ -46,35 +59,33 @@ export async function initializeClientAppCheck(app: FirebaseApp, config: AppChec
 
 /**
  * GUÍA DE CONFIGURACIÓN NATIVA PARA REACT NATIVE (ANDROID / IOS)
- * 
- * Para builds nativos (Expo prebuild / React Native CLI), se utiliza @react-native-firebase/app-check:
- * 
- * 1. Instalar la librería:
- *    npx expo install @react-native-firebase/app-check @react-native-firebase/app
- * 
- * 2. En el punto de entrada de la aplicación móvil (App.tsx / index.js):
- * 
+ *
+ * Para builds nativos (Expo prebuild / EAS Build con @react-native-firebase):
+ *
+ * 1. Instalar librerías nativas:
+ *    npx expo install @react-native-firebase/app @react-native-firebase/app-check
+ *
+ * 2. Registrar proveedores en App.tsx antes de cualquier llamada a Firestore/Functions:
+ *
  * ```typescript
  * import appCheck from '@react-native-firebase/app-check';
- * 
- * async function setupAppCheck() {
+ *
+ * export async function setupNativeAppCheck() {
  *   const rnAppCheck = appCheck();
- *   
- *   // Proveedor para Play Integrity (Android) y App Attest (iOS)
- *   const defaultProvider = rnAppCheck.newReactNativeFirebaseAppCheckProvider();
- *   defaultProvider.configure({
+ *   const provider = rnAppCheck.newReactNativeFirebaseAppCheckProvider();
+ *   provider.configure({
  *     android: {
  *       provider: __DEV__ ? 'debug' : 'playIntegrity',
- *       debugToken: 'YOUR_DEBUG_TOKEN_REGISTERED_IN_FIREBASE_CONSOLE',
+ *       debugToken: process.env.EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN,
  *     },
  *     apple: {
  *       provider: __DEV__ ? 'debug' : 'appAttestWithDeviceCheckFallback',
- *       debugToken: 'YOUR_DEBUG_TOKEN_REGISTERED_IN_FIREBASE_CONSOLE',
+ *       debugToken: process.env.EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN,
  *     },
  *   });
- * 
+ *
  *   await rnAppCheck.initializeAppCheck({
- *     provider: defaultProvider,
+ *     provider,
  *     isTokenAutoRefreshEnabled: true,
  *   });
  * }

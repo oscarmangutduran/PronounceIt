@@ -17,7 +17,7 @@ export interface BroadcastResult {
   details: { email: string; username: string; status: 'sent' | 'failed'; error?: string }[];
 }
 
-const SENDER_EMAIL = process.env.SMTP_USER || 'hola@oscarmangutdev.es';
+const SENDER_EMAIL = process.env.SMTP_USER || 'noreply@pronounceit.app';
 const SENDER_NAME = process.env.EMAIL_FROM_NAME || 'PronounceIt';
 const SENDER_FULL = `"${SENDER_NAME}" <${SENDER_EMAIL}>`;
 
@@ -26,13 +26,13 @@ let transporter: Transporter | null = null;
 function getTransporter(): Transporter | null {
   if (transporter) return transporter;
 
-  const host = process.env.SMTP_HOST || 'smtp.strato.de';
+  const host = (process.env.SMTP_HOST || '').trim();
   const port = Number(process.env.SMTP_PORT || 465);
   const secure = process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === 'true' : port === 465;
-  const user = process.env.SMTP_USER || 'hola@oscarmangutdev.es';
-  const pass = process.env.SMTP_PASS || 'Londres2025';
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
 
-  if (pass && pass.trim()) {
+  if (host && user && pass) {
     transporter = nodemailer.createTransport({
       host,
       port,
@@ -42,7 +42,7 @@ function getTransporter(): Transporter | null {
         pass,
       },
       tls: {
-        rejectUnauthorized: false,
+        rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false',
       },
     });
     return transporter;
@@ -256,15 +256,33 @@ function buildHtmlLayout(title: string, bodyContent: string): string {
 /**
  * 1. Envío de correo al crear cuenta (Registro / Bienvenida)
  */
-export async function sendWelcomeEmail(to: string, username: string, tempPassword = '12345'): Promise<boolean> {
-  const subject = '🎉 ¡Bienvenido a PronounceIt! Tus credenciales de acceso';
+export async function sendWelcomeEmail(to: string, username: string, tempPassword?: string): Promise<boolean> {
+  const subject = tempPassword
+    ? '🎉 ¡Bienvenido a PronounceIt! Tus credenciales provisionales'
+    : '🎉 ¡Bienvenido a PronounceIt! Tu cuenta está lista';
+  const tempPasswordHtml = tempPassword
+    ? `
+      <div class="info-row">
+        <span class="info-label">Contraseña provisional:</span>
+        <span class="info-value"><span class="badge">${tempPassword}</span></span>
+      </div>`
+    : '';
+  const securityNoticeHtml = tempPassword
+    ? `
+    <div class="security-notice">
+      🔒 <strong>Recomendación de seguridad:</strong> Al iniciar sesión por primera vez, se te pedirá cambiar esta contraseña temporal por una clave definitiva y personal.
+    </div>`
+    : `
+    <div class="security-notice">
+      🔒 <strong>Seguridad:</strong> Tu cuenta está protegida con la contraseña personal que elegiste durante el registro.
+    </div>`;
   const htmlContent = `
     <h1>¡Hola, ${username}! 👋</h1>
     <p>
-      Te damos una cálida bienvenida a <strong>PronounceIt</strong>, tu plataforma para perfeccionar la pronunciación y vocabulario en inglés con fonética IPA y voz nativa.
+      Te damos una cálida bienvenida a <strong>PronounceIt</strong>, tu plataforma para perfeccionar la pronunciación y vocabulario con fonética IPA y voz nativa.
     </p>
     <p>
-      Tu cuenta ha sido creada exitosamente. Aquí tienes tus datos de acceso provisionales:
+      Tu cuenta ha sido creada exitosamente. Aquí tienes el resumen de tu registro:
     </p>
 
     <div class="info-card">
@@ -275,21 +293,18 @@ export async function sendWelcomeEmail(to: string, username: string, tempPasswor
       <div class="info-row">
         <span class="info-label">Correo registrado:</span>
         <span class="info-value">${to}</span>
-      </div>
-      <div class="info-row">
-        <span class="info-label">Contraseña provisional:</span>
-        <span class="info-value"><span class="badge">${tempPassword}</span></span>
-      </div>
+      </div>${tempPasswordHtml}
     </div>
-
-    <div class="security-notice">
-      🔒 <strong>Recomendación de seguridad:</strong> Al iniciar sesión por primera vez, te recomendamos actualizar tu contraseña a una clave definitiva y personal desde el menú de Configuración / Editar Perfil.
-    </div>
+    ${securityNoticeHtml}
 
     <p style="margin-top: 24px;">
-      ¡Esperamos que disfrutes aprendiendo y perfeccionando tu inglés con PronounceIt!
+      ¡Esperamos que disfrutes aprendiendo y perfeccionando tu pronunciación con PronounceIt!
     </p>
   `;
+
+  const tempPasswordText = tempPassword
+    ? `- Contraseña provisional: ${tempPassword}\n\nRecomendación de seguridad: Cambia tu contraseña temporal en tu primer inicio de sesión.`
+    : 'Inicia sesión con la contraseña personal que configuraste al registrarte.';
 
   const textContent = `
 ¡Hola, ${username}!
@@ -300,9 +315,7 @@ Tu cuenta ha sido creada exitosamente.
 Tus datos de acceso:
 - Usuario: ${username}
 - Correo: ${to}
-- Contraseña provisional: ${tempPassword}
-
-Recomendación de seguridad: Recuerda cambiar tu contraseña temporal en tu primer inicio de sesión.
+${tempPasswordText}
 
 Saludos cordiales,
 Equipo PronounceIt (${SENDER_EMAIL})

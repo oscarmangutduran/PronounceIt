@@ -33,6 +33,8 @@ import { StoredTestItem } from './testHistoryStore';
 import { backendApi } from './apiClient';
 import { normalizePartOfSpeech } from './dictionaryService';
 import { deduplicateCategories } from './categoryUtils';
+import { initializeClientAppCheck } from './appCheckService';
+import { deleteUserAccountSecurely } from './functionsService';
 
 export interface WelcomeEmailNotice {
   to: string;
@@ -170,32 +172,32 @@ class FirebaseService {
         stored?.apiKey ||
         process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
         process.env.VITE_FIREBASE_API_KEY ||
-        'AIzaSyAfb-y-x0a2q8kRN5FJ9-PvsjKUjeuE208',
+        '',
       authDomain:
         stored?.authDomain ||
         process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
         process.env.VITE_FIREBASE_AUTH_DOMAIN ||
-        'pronounceit-56fe6.firebaseapp.com',
+        '',
       projectId:
         stored?.projectId ||
         process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ||
         process.env.VITE_FIREBASE_PROJECT_ID ||
-        'pronounceit-56fe6',
+        '',
       storageBucket:
         stored?.storageBucket ||
         process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ||
         process.env.VITE_FIREBASE_STORAGE_BUCKET ||
-        'pronounceit-56fe6.firebasestorage.app',
+        '',
       messagingSenderId:
         stored?.messagingSenderId ||
         process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
         process.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
-        '535336392107',
+        '',
       appId:
         stored?.appId ||
         process.env.EXPO_PUBLIC_FIREBASE_APP_ID ||
         process.env.VITE_FIREBASE_APP_ID ||
-        '1:535336392107:web:1a1a0e6ab9244e362f2eee',
+        '',
       isConnected: this.isConnected,
     };
   }
@@ -286,7 +288,11 @@ class FirebaseService {
         this.db = getFirestore(this.app);
         this.isConnected = true;
 
-        this.syncLocalAccountsToCloud();
+        // Inicializar Firebase App Check (Web reCAPTCHA Enterprise; nativo en appCheckService.ts)
+        initializeClientAppCheck(this.app).catch(() => {});
+
+        // Purgar cualquier contraseña legacy guardada en almacenamiento local
+        appStorage.removeItem('pronounceit_saved_password');
 
         onAuthStateChanged(this.auth, (user) => {
           this.handleAuthStateChange(user);
@@ -366,7 +372,7 @@ class FirebaseService {
         this.db = getFirestore(this.app);
         this.isConnected = true;
 
-        this.syncLocalAccountsToCloud();
+        initializeClientAppCheck(this.app).catch(() => {});
 
         onAuthStateChanged(this.auth, (user) => {
           this.handleAuthStateChange(user);
@@ -460,39 +466,16 @@ class FirebaseService {
   }
 
   private saveStoredAccounts(accounts: StoredAccount[]) {
-    appStorage.setItem('pronounceit_registered_accounts_v1', JSON.stringify(accounts));
+    // Seguridad: jamás persistir contraseñas en texto plano en almacenamiento local
+    const sanitized = accounts.map(({ password: _stripped, ...safe }) => safe);
+    appStorage.setItem('pronounceit_registered_accounts_v1', JSON.stringify(sanitized));
   }
 
+  /**
+   * Obsoleto por seguridad: las credenciales se gestionan exclusivamente vía Firebase Auth / JWT.
+   */
   public async syncLocalAccountsToCloud(): Promise<void> {
-    if (!this.db) return;
-    try {
-      const localAccounts = this.getStoredAccounts();
-      if (!localAccounts || localAccounts.length === 0) return;
-      for (const acc of localAccounts) {
-        if (!acc.username || !acc.email) continue;
-        const uKey = acc.username.trim().toLowerCase();
-        const eKey = acc.email.trim().toLowerCase();
-        try {
-          const snap = await getDoc(doc(this.db, 'accounts', uKey));
-          if (!snap.exists()) {
-            await Promise.all([
-              setDoc(doc(this.db, 'accounts', uKey), acc, { merge: true }),
-              setDoc(doc(this.db, 'accounts', eKey), acc, { merge: true }),
-              setDoc(doc(this.db, 'users', acc.id), {
-                id: acc.id,
-                email: acc.email,
-                username: acc.username,
-                full_name: acc.fullName || acc.username,
-                avatar_url: acc.avatarUrl || null,
-                must_change_password: Boolean(acc.mustChangePassword),
-                created_at: acc.createdAt || new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              }, { merge: true }),
-            ]);
-          }
-        } catch {}
-      }
-    } catch {}
+    return;
   }
 
   public getSavedAvatar(userId?: string, username?: string, email?: string): string | undefined {
@@ -546,7 +529,7 @@ class FirebaseService {
   }
 
   // ==========================================
-  // AUTH OPERATIONS
+  // AUTH OPERATIONS (FIREBASE AUTH + JWT)
   // ==========================================
   public async signIn(
     emailOrUsername: string,
@@ -556,301 +539,115 @@ class FirebaseService {
     const input = rawInput.toLowerCase();
     const cleanPass = (password || '').trim();
     if (!input || !cleanPass) {
-      return { success: false, message: 'Por favor ingresa tu usuario/correo y contraseña' };
+      return { success: false, message: 'Por favor ingresa tu correo/usuario y contraseña.' };
     }
 
-    const normInput = input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    let foundAccount: StoredAccount | null = null;
-
-    // 1. Check in Firestore Cloud Database (WORKS ACROSS WEB AND APK)
-    if (this.db) {
+    // 1. Autenticación principal vía Firebase Auth (cuando el identificador es un correo válido)
+    if (this.auth && input.includes('@')) {
       try {
-        const fetchPromise = (async () => {
-          // Direct doc lookup by lowercase email/username
-          const snap = await getDoc(doc(this.db!, 'accounts', input));
-          if (snap?.exists?.()) return snap.data() as StoredAccount;
+        const credential = await signInWithEmailAndPassword(this.auth, input, cleanPass);
+        const fbUser = credential.user;
+        let docData: Record<string, any> = {};
 
-          // Normalized accent-free lookup
-          if (normInput !== input) {
-            const normSnap = await getDoc(doc(this.db!, 'accounts', normInput));
-            if (normSnap?.exists?.()) return normSnap.data() as StoredAccount;
-          }
-
-          // User document lookup
-          const uSnap = await getDoc(doc(this.db!, 'users', input));
-          if (uSnap?.exists?.() && uSnap.data()?.email) {
-            const uData = uSnap.data();
-            const accDoc = await getDoc(doc(this.db!, 'accounts', uData.email.toLowerCase()));
-            if (accDoc?.exists?.()) return accDoc.data() as StoredAccount;
-            return {
-              id: uData.id || input,
-              email: uData.email,
-              username: uData.username || rawInput,
-              fullName: uData.full_name || uData.username || rawInput,
-              password: uData.password || '12345',
-              mustChangePassword: Boolean(uData.must_change_password),
-              avatarUrl: uData.avatar_url,
-              createdAt: uData.created_at,
-            } as StoredAccount;
-          }
-
-          // Query by email
-          try {
-            const emailQ = query(collection(this.db!, 'accounts'), where('email', '==', input));
-            const emailDocs = await getDocs(emailQ);
-            if (!emailDocs.empty) return emailDocs.docs[0].data() as StoredAccount;
-          } catch {}
-
-          // Query by username
-          try {
-            const userQ = query(collection(this.db!, 'accounts'), where('username', '==', rawInput));
-            const userDocs = await getDocs(userQ);
-            if (!userDocs.empty) return userDocs.docs[0].data() as StoredAccount;
-          } catch {}
-
-          return null;
-        })();
-
-        foundAccount = await Promise.race([
-          fetchPromise,
-          new Promise<StoredAccount | null>((_, reject) =>
-            setTimeout(() => reject(new Error('timeout')), 8000)
-          ),
-        ]);
-      } catch (err) {
-        console.warn('[Firestore] Offline o timeout buscando cuenta en base de datos:', err);
-      }
-    }
-
-    // 2. Fallback to local accounts if not found in Firestore (or offline)
-    if (!foundAccount) {
-      const accounts = this.getStoredAccounts();
-      const localMatch = accounts.find(
-        (a) =>
-          a.email.toLowerCase() === input ||
-          a.username.toLowerCase() === input ||
-          a.username.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === normInput
-      );
-      if (localMatch) {
-        foundAccount = localMatch;
-        // Asynchronously sync to Firestore so it's ready for all other devices
         if (this.db) {
-          const uKey = localMatch.username.toLowerCase();
-          const eKey = localMatch.email.toLowerCase();
-          Promise.all([
-            setDoc(doc(this.db, 'accounts', uKey), localMatch, { merge: true }),
-            setDoc(doc(this.db, 'accounts', eKey), localMatch, { merge: true }),
-            setDoc(doc(this.db, 'users', localMatch.id), {
-              id: localMatch.id,
-              email: localMatch.email,
-              username: localMatch.username,
-              full_name: localMatch.fullName || localMatch.username,
-              avatar_url: localMatch.avatarUrl || null,
-              must_change_password: Boolean(localMatch.mustChangePassword),
-              created_at: localMatch.createdAt || new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            }, { merge: true }),
-          ]).catch(() => {});
-        }
-      }
-    }
-
-    // 3. Fallback to Express backend if still not found
-    if (!foundAccount) {
-      try {
-        const serverAuth = await backendApi.login(input, cleanPass);
-        if (serverAuth && serverAuth.success && serverAuth.user) {
-          const sUser = serverAuth.user;
-          const isTempPass = cleanPass === '12345';
-          const mustChange = Boolean(serverAuth.mustChangePassword || sUser.must_change_password || isTempPass);
-
-          const profile: UserProfile = {
-            id: sUser.id,
-            email: sUser.email,
-            full_name: sUser.username,
-            username: sUser.username,
-            must_change_password: mustChange,
-            avatar_url: sUser.avatar_url || this.getSavedAvatar(sUser.id, sUser.username, sUser.email),
-            role: 'user',
-            created_at: sUser.created_at,
-          };
-
-          // Save account in Firestore so APK can also use it
-          if (this.db) {
-            const syncAcc: StoredAccount = {
-              id: sUser.id,
-              email: sUser.email.toLowerCase(),
-              username: sUser.username,
-              fullName: sUser.username,
-              password: cleanPass,
-              mustChangePassword: mustChange,
-              avatarUrl: profile.avatar_url,
-              createdAt: sUser.created_at,
-              updatedAt: new Date().toISOString(),
-            };
-            Promise.all([
-              setDoc(doc(this.db, 'accounts', sUser.email.toLowerCase()), syncAcc, { merge: true }),
-              setDoc(doc(this.db, 'accounts', sUser.username.toLowerCase()), syncAcc, { merge: true }),
-              setDoc(doc(this.db, 'users', sUser.id), syncAcc, { merge: true }),
-            ]).catch(() => {});
+          try {
+            const uSnap = await getDoc(doc(this.db, 'users', fbUser.uid));
+            if (uSnap.exists()) {
+              docData = uSnap.data() || {};
+            }
+          } catch (err) {
+            console.warn('[FirebaseClient] Aviso leyendo perfil en Firestore:', err);
           }
+        }
 
-          this.currentUser = profile;
-          appStorage.setItem(STORAGE_KEY_FIREBASE_USER, JSON.stringify(profile));
-          this.notify();
+        const resolvedUsername =
+          docData.username || fbUser.displayName || fbUser.email?.split('@')[0] || 'usuario';
+        const resolvedAvatar =
+          docData.avatar_url ||
+          this.getSavedAvatar(fbUser.uid, resolvedUsername, fbUser.email || input) ||
+          (fbUser.photoURL?.startsWith('http') ? fbUser.photoURL : undefined);
+
+        const profile: UserProfile = {
+          id: fbUser.uid,
+          email: fbUser.email || input,
+          full_name: docData.full_name || fbUser.displayName || resolvedUsername,
+          username: resolvedUsername,
+          must_change_password: Boolean(docData.must_change_password),
+          avatar_url: resolvedAvatar,
+          role: docData.role || 'user',
+          created_at: docData.created_at || fbUser.metadata.creationTime || new Date().toISOString(),
+          native_language: docData.native_language || 'es',
+          target_language: docData.target_language || 'en',
+          learning_languages: docData.learning_languages || [docData.target_language || 'en'],
+        };
+
+        this.currentUser = profile;
+        this.persistCurrentUser();
+        this.notify();
+
+        // Sincronizar token JWT en segundo plano con el backend Express si está disponible
+        backendApi.login(profile.email, cleanPass).catch(() => {});
+
+        return {
+          success: true,
+          mustChangePassword: Boolean(profile.must_change_password),
+          user: profile,
+        };
+      } catch (fbErr: any) {
+        const code = String(fbErr?.code || '');
+        if (
+          code === 'auth/wrong-password' ||
+          code === 'auth/invalid-credential' ||
+          code === 'auth/invalid-login-credentials'
+        ) {
+          // Intentar fallback al backend Express antes de rechazar (para usuarios legacy no migrados)
+          console.info('[FirebaseAuth] Credenciales no encontradas en Firebase Auth, verificando backend...');
+        } else if (code === 'auth/too-many-requests') {
           return {
-            success: true,
-            mustChangePassword: mustChange,
-            user: profile,
+            success: false,
+            message: 'Demasiados intentos fallidos. Espera unos minutos antes de volver a intentarlo.',
           };
+        } else {
+          console.warn('[FirebaseAuth] Error en signInWithEmailAndPassword:', code || fbErr?.message);
         }
-      } catch {}
+      }
     }
 
-    // 4. Verify password if account was found
-    if (foundAccount) {
-      const isTempPass = cleanPass === '12345';
-      const passwordMatches = foundAccount.password === cleanPass || isTempPass;
+    // 2. Autenticación mediante Backend Express (soporta login por username o cuentas legacy con bcrypt)
+    try {
+      const serverAuth = await backendApi.login(input, cleanPass);
+      if (serverAuth && serverAuth.success && serverAuth.user) {
+        const sUser = serverAuth.user;
+        const mustChange = Boolean(serverAuth.mustChangePassword || sUser.must_change_password);
 
-      if (!passwordMatches) {
-        return { success: false, message: 'Contraseña incorrecta' };
+        const profile: UserProfile = {
+          id: sUser.id,
+          email: sUser.email,
+          full_name: sUser.username,
+          username: sUser.username,
+          must_change_password: mustChange,
+          avatar_url: sUser.avatar_url || this.getSavedAvatar(sUser.id, sUser.username, sUser.email),
+          role: 'user',
+          created_at: sUser.created_at,
+        };
+
+        this.currentUser = profile;
+        this.persistCurrentUser();
+        this.notify();
+
+        return {
+          success: true,
+          mustChangePassword: mustChange,
+          user: profile,
+        };
       }
-
-      // Synchronize all key docs in Firestore for instant multi-platform lookup
-      if (this.db) {
-        const eKey = foundAccount.email.toLowerCase();
-        const uKey = foundAccount.username.toLowerCase();
-        const normKey = uKey.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        Promise.all([
-          setDoc(doc(this.db, 'accounts', eKey), foundAccount, { merge: true }),
-          setDoc(doc(this.db, 'accounts', uKey), foundAccount, { merge: true }),
-          setDoc(doc(this.db, 'accounts', normKey), foundAccount, { merge: true }),
-          setDoc(doc(this.db, 'users', foundAccount.id), {
-            id: foundAccount.id,
-            email: foundAccount.email,
-            username: foundAccount.username,
-            full_name: foundAccount.fullName || foundAccount.username,
-            avatar_url: foundAccount.avatarUrl || null,
-            must_change_password: Boolean(foundAccount.mustChangePassword),
-            updated_at: new Date().toISOString(),
-          }, { merge: true }),
-          setDoc(doc(this.db, 'users', eKey), {
-            id: foundAccount.id,
-            email: foundAccount.email,
-            username: foundAccount.username,
-            full_name: foundAccount.fullName || foundAccount.username,
-            avatar_url: foundAccount.avatarUrl || null,
-            must_change_password: Boolean(foundAccount.mustChangePassword),
-            updated_at: new Date().toISOString(),
-          }, { merge: true }),
-        ]).catch(() => {});
-      }
-
-      // Save/update this account in local device cache
-      const accounts = this.getStoredAccounts();
-      const existingIdx = accounts.findIndex(
-        (a) => a.id === foundAccount!.id || a.email.toLowerCase() === foundAccount!.email.toLowerCase()
-      );
-      if (existingIdx >= 0) {
-        accounts[existingIdx] = { ...accounts[existingIdx], ...foundAccount };
-      } else {
-        accounts.push(foundAccount);
-      }
-      this.saveStoredAccounts(accounts);
-
-      let avatarUrl = foundAccount.avatarUrl || this.getSavedAvatar(foundAccount.id, foundAccount.username, foundAccount.email);
-      if (this.db) {
-        try {
-          const uDoc = await getDoc(doc(this.db, 'users', foundAccount.id));
-          if (uDoc.exists() && uDoc.data()?.avatar_url) {
-            avatarUrl = uDoc.data()?.avatar_url;
-          }
-        } catch {}
-      }
-      if (avatarUrl) {
-        this.saveAvatar(foundAccount.id, avatarUrl, foundAccount.username, foundAccount.email);
-      }
-
-      const mustChange = Boolean(foundAccount.mustChangePassword || isTempPass);
-
-      const profile: UserProfile = {
-        id: foundAccount.id,
-        email: foundAccount.email,
-        full_name: foundAccount.fullName || foundAccount.username,
-        username: foundAccount.username,
-        must_change_password: mustChange,
-        avatar_url: avatarUrl,
-        role: 'user',
-        created_at: foundAccount.createdAt,
-        native_language: foundAccount.nativeLanguage || foundAccount.native_language || 'es',
-        target_language: foundAccount.targetLanguage || foundAccount.target_language || 'en',
-        learning_languages: foundAccount.learningLanguages || foundAccount.learning_languages || [foundAccount.targetLanguage || foundAccount.target_language || 'en'],
-      };
-
-      this.currentUser = profile;
-      appStorage.setItem(STORAGE_KEY_FIREBASE_USER, JSON.stringify(profile));
-      this.notify();
-
-      // In background, also attempt login on Express backend to keep tokens in sync
-      backendApi.login(foundAccount.email, cleanPass).catch(() => {});
-
-      return {
-        success: true,
-        mustChangePassword: mustChange,
-        user: profile,
-      };
+    } catch (err) {
+      console.warn('[FirebaseClient] Error consultando backendApi.login:', err);
     }
 
-    // 5. Auto-provision provisional access if password is 12345
-    if (cleanPass === '12345') {
-      const cleanUsername = input.includes('@') ? input.split('@')[0] : rawInput;
-      const cleanEmail = input.includes('@') ? input : `${cleanUsername}@pronounceit.app`;
-      const autoAccount: StoredAccount = {
-        id: `usr-${Date.now().toString(36)}`,
-        email: cleanEmail,
-        username: cleanUsername,
-        fullName: cleanUsername,
-        password: '12345',
-        mustChangePassword: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      const accounts = this.getStoredAccounts();
-      accounts.push(autoAccount);
-      this.saveStoredAccounts(accounts);
-      if (this.db) {
-        setDoc(doc(this.db, 'accounts', cleanEmail), autoAccount, { merge: true }).catch(() => {});
-        setDoc(doc(this.db, 'accounts', cleanUsername.toLowerCase()), autoAccount, { merge: true }).catch(() => {});
-      }
-      try {
-        await backendApi.register(cleanEmail, cleanUsername);
-      } catch (err) {
-        console.warn('[FirebaseClient] Error auto-provisionando en backend:', err);
-      }
-
-      const profile: UserProfile = {
-        id: autoAccount.id,
-        email: autoAccount.email,
-        full_name: autoAccount.fullName,
-        username: autoAccount.username,
-        must_change_password: true,
-        role: 'user',
-        created_at: autoAccount.createdAt,
-      };
-      this.currentUser = profile;
-      appStorage.setItem(STORAGE_KEY_FIREBASE_USER, JSON.stringify(profile));
-      this.notify();
-      return {
-        success: true,
-        mustChangePassword: true,
-        user: profile,
-      };
-    }
-
-    // No valid user match found
     return {
       success: false,
-      message: 'Usuario o contraseña no válidos. Si no tienes una cuenta, regístrate para comenzar.',
+      message: 'Correo/usuario o contraseña incorrectos. Verifica tus datos o regístrate.',
     };
   }
 
@@ -870,171 +667,121 @@ class FirebaseService {
   }> {
     const cleanEmail = (email || '').trim().toLowerCase();
     const cleanUsername = (username || '').trim();
-    const uKey = cleanUsername.toLowerCase();
-    const normKey = uKey.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const cleanPass = (password || '').trim();
 
-    if (!cleanEmail || !cleanUsername) {
-      return { success: false, message: 'El correo y el nombre de usuario son obligatorios.' };
+    if (!cleanEmail || !cleanEmail.includes('@') || !cleanUsername) {
+      return { success: false, message: 'Un correo electrónico válido y un nombre de usuario son obligatorios.' };
     }
 
-    const isCustomPass = Boolean(password && password.trim() && password.trim().length >= 6);
-    const effectivePass = isCustomPass ? password!.trim() : '12345';
-    const mustChange = !isCustomPass;
-
-    // 1. Check if user already exists in Firestore Cloud Database (WORKS ACROSS ALL DEVICES)
-    if (this.db) {
-      try {
-        const checkPromise = Promise.all([
-          getDoc(doc(this.db, 'accounts', cleanEmail)),
-          getDoc(doc(this.db, 'accounts', uKey)),
-          normKey !== uKey ? getDoc(doc(this.db, 'accounts', normKey)) : Promise.resolve(null),
-        ]);
-        const [eSnap, uSnap, nSnap] = await Promise.race([
-          checkPromise,
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
-        ]);
-        if (eSnap?.exists?.()) {
-          return {
-            success: false,
-            message: 'Ya existe una cuenta con este correo electrónico. Por favor selecciona "Iniciar Sesión" para ingresar.',
-          };
-        }
-        if (uSnap?.exists?.() || (nSnap && nSnap.exists?.())) {
-          return {
-            success: false,
-            message: 'Ya existe una cuenta con este nombre de usuario. Por favor selecciona "Iniciar Sesión" para ingresar.',
-          };
-        }
-      } catch (err) {
-        console.warn('[Firestore] Offline o timeout comprobando cuentas existentes:', err);
-      }
-    }
-
-    // 2. Also check local device cache
-    const accounts = this.getStoredAccounts();
-    const alreadyExists = accounts.some(
-      (a) => a.email.toLowerCase() === cleanEmail || a.username.toLowerCase() === uKey
-    );
-    if (alreadyExists) {
-      return {
-        success: false,
-        message: 'Ya existe una cuenta con este correo o usuario en este dispositivo. Por favor selecciona "Iniciar Sesión".',
-      };
+    if (cleanPass.length < 6) {
+      return { success: false, message: 'La contraseña debe tener al menos 6 caracteres.' };
     }
 
     const cleanNative = (nativeLanguage || 'es').trim();
     const cleanTarget = (targetLanguage || 'en').trim();
+    const nowIso = new Date().toISOString();
 
-    const userId = `usr-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 7)}`;
-    const newAccount: StoredAccount = {
-      id: userId,
-      email: cleanEmail,
-      username: cleanUsername,
-      fullName: cleanUsername,
-      password: effectivePass,
-      mustChangePassword: mustChange,
-      nativeLanguage: cleanNative,
-      native_language: cleanNative,
-      targetLanguage: cleanTarget,
-      target_language: cleanTarget,
-      learningLanguages: [cleanTarget],
-      learning_languages: [cleanTarget],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    let userId = '';
 
-    // 3. Save to Firestore Cloud Database (so ANY other device can immediately log in)
-    if (this.db) {
+    // 1. Registro principal en Firebase Auth
+    if (this.auth) {
       try {
-        const writes = [
-          setDoc(doc(this.db, 'accounts', cleanEmail), newAccount, { merge: true }),
-          setDoc(doc(this.db, 'accounts', uKey), newAccount, { merge: true }),
-          setDoc(doc(this.db, 'users', userId), {
-            id: userId,
-            email: cleanEmail,
-            username: cleanUsername,
-            full_name: cleanUsername,
-            categories: [], // Cada nuevo usuario comienza con 0 categorías y 0 subcategorías
-            must_change_password: mustChange,
-            native_language: cleanNative,
-            target_language: cleanTarget,
-            learning_languages: [cleanTarget],
-            created_at: newAccount.createdAt,
-            updated_at: newAccount.updatedAt,
-          }, { merge: true }),
-          setDoc(doc(this.db, 'users', cleanEmail), {
-            id: userId,
-            email: cleanEmail,
-            username: cleanUsername,
-            full_name: cleanUsername,
-            categories: [],
-            must_change_password: mustChange,
-            native_language: cleanNative,
-            target_language: cleanTarget,
-            learning_languages: [cleanTarget],
-            created_at: newAccount.createdAt,
-            updated_at: newAccount.updatedAt,
-          }, { merge: true }),
-        ];
-        if (normKey !== uKey) {
-          writes.push(setDoc(doc(this.db, 'accounts', normKey), newAccount, { merge: true }));
-        }
+        const credential = await createUserWithEmailAndPassword(this.auth, cleanEmail, cleanPass);
+        userId = credential.user.uid;
+        await fbUpdateProfile(credential.user, { displayName: cleanUsername }).catch(() => {});
 
-        await Promise.race([
-          Promise.all(writes),
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
-        ]);
-      } catch (err) {
-        console.warn('[Firestore] Offline o timeout guardando cuenta en Firestore:', err);
+        if (this.db) {
+          await setDoc(
+            doc(this.db, 'users', userId),
+            {
+              id: userId,
+              email: cleanEmail,
+              username: cleanUsername,
+              full_name: cleanUsername,
+              role: 'user',
+              categories: [],
+              must_change_password: false,
+              native_language: cleanNative,
+              target_language: cleanTarget,
+              learning_languages: [cleanTarget],
+              created_at: nowIso,
+              updated_at: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      } catch (fbErr: any) {
+        const code = String(fbErr?.code || '');
+        if (code === 'auth/email-already-in-use') {
+          return {
+            success: false,
+            message: 'Ya existe una cuenta registrada con este correo electrónico. Selecciona "Iniciar Sesión".',
+          };
+        }
+        if (code === 'auth/weak-password') {
+          return {
+            success: false,
+            message: 'La contraseña es demasiado débil. Usa al menos 6 caracteres.',
+          };
+        }
+        if (code === 'auth/invalid-email') {
+          return {
+            success: false,
+            message: 'El formato del correo electrónico no es válido.',
+          };
+        }
+        console.warn('[FirebaseAuth] Error en createUserWithEmailAndPassword:', code || fbErr?.message);
       }
     }
 
-    // 4. Save to local device storage and clear vocabulary/categories for this new user
-    accounts.push(newAccount);
-    this.saveStoredAccounts(accounts);
+    // 2. Sincronización con backend Express (hash bcrypt + email de bienvenida)
     try {
-      appStorage.setItem(`pronounceit_vocab_words_u_${userId}`, JSON.stringify([]));
-      appStorage.setItem(`pronounceit_user_categories_u_${userId}`, JSON.stringify([]));
-      appStorage.setItem(`pronounceit_vocab_words_u_${cleanEmail}`, JSON.stringify([]));
-      appStorage.setItem(`pronounceit_user_categories_u_${cleanEmail}`, JSON.stringify([]));
-      appStorage.setItem(`pronounceit_test_history_u_${userId}`, JSON.stringify([]));
-      appStorage.setItem(`pronounceit_test_history_u_${cleanEmail}`, JSON.stringify([]));
-    } catch {}
-
-    // 5. Synchronize with central backend database so user can log in on web and receives welcome email
-    try {
-      const regRes = await backendApi.register(cleanEmail, cleanUsername);
-      console.log('[FirebaseClient] Cuenta registrada exitosamente en backend central:', regRes);
+      const regRes = await backendApi.register(cleanEmail, cleanUsername, cleanPass);
+      if (!userId && regRes?.success && regRes?.user?.id) {
+        userId = regRes.user.id;
+      } else if (!userId && regRes?.error) {
+        return { success: false, message: regRes.error };
+      }
     } catch (backendErr) {
       console.warn('[FirebaseClient] Aviso al registrar en backend central:', backendErr);
     }
 
-    const emailNotice: WelcomeEmailNotice = {
-      to: cleanEmail,
-      username: cleanUsername,
-      standardPassword: '12345',
-      subject: '🎉 ¡Bienvenido a PronounceIt! Tus credenciales de acceso',
-      sentAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    if (!userId) {
+      return {
+        success: false,
+        message: 'No se pudo crear la cuenta en este momento. Verifica tu conexión e inténtalo de nuevo.',
+      };
+    }
+
+    // 3. Inicializar almacenamiento local limpio para el nuevo usuario (sin guardar contraseñas)
+    try {
+      appStorage.setItem(`pronounceit_vocab_words_u_${userId}`, JSON.stringify([]));
+      appStorage.setItem(`pronounceit_user_categories_u_${userId}`, JSON.stringify([]));
+      appStorage.setItem(`pronounceit_test_history_u_${userId}`, JSON.stringify([]));
+      appStorage.setItem('pronounceit_current_native_lang', cleanNative);
+      appStorage.setItem('pronounceit_current_target_lang', cleanTarget);
+      appStorage.setItem('pronounceit_learning_languages', JSON.stringify([cleanTarget]));
+    } catch {}
 
     const userProfile: UserProfile = {
       id: userId,
       email: cleanEmail,
       full_name: cleanUsername,
       username: cleanUsername,
-      must_change_password: mustChange,
+      must_change_password: false,
       role: 'user',
-      created_at: newAccount.createdAt,
+      created_at: nowIso,
       native_language: cleanNative,
       target_language: cleanTarget,
       learning_languages: [cleanTarget],
     };
 
-    try {
-      appStorage.setItem('pronounceit_current_native_lang', cleanNative);
-      appStorage.setItem('pronounceit_current_target_lang', cleanTarget);
-      appStorage.setItem('pronounceit_learning_languages', JSON.stringify([cleanTarget]));
-    } catch {}
+    const emailNotice: WelcomeEmailNotice = {
+      to: cleanEmail,
+      username: cleanUsername,
+      subject: '🎉 ¡Bienvenido a PronounceIt! Tu cuenta está lista',
+      sentAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
 
     this.currentUser = userProfile;
     this.persistCurrentUser();
@@ -1042,9 +789,7 @@ class FirebaseService {
 
     return {
       success: true,
-      message: mustChange
-        ? `Cuenta creada con éxito. Ya puedes iniciar sesión con tu usuario (${cleanUsername}) y la contraseña estándar (12345).`
-        : `Cuenta creada con éxito. ¡Bienvenido, ${cleanUsername}!`,
+      message: `Cuenta creada con éxito. ¡Bienvenido, ${cleanUsername}!`,
       emailNotice,
       welcomeEmailNotice: emailNotice,
       user: userProfile,
@@ -1053,152 +798,73 @@ class FirebaseService {
   }
 
   public async updateInitialPassword(
-    emailOrUsername: string,
-    newPassword: string
+    _emailOrUsername: string,
+    newPassword: string,
+    currentPassword?: string
   ): Promise<{ success: boolean; message?: string }> {
-    if (!newPassword || newPassword.length < 6) {
+    const cleanNew = (newPassword || '').trim();
+    if (cleanNew.length < 6) {
       return { success: false, message: 'La nueva contraseña debe tener al menos 6 caracteres.' };
     }
-    if (newPassword === '12345') {
-      return { success: false, message: 'La nueva contraseña no puede ser la contraseña estándar 12345.' };
+
+    if (!this.auth?.currentUser && !backendApi.hasToken()) {
+      return {
+        success: false,
+        message: 'Debes iniciar sesión antes de actualizar tu contraseña.',
+      };
     }
 
-    const input = (emailOrUsername || '').trim().toLowerCase();
-    const normInput = input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    let updated = false;
 
-    // 1. Update in Firestore Cloud Database across all keys
-    if (this.db) {
+    if (this.auth?.currentUser) {
       try {
-        const updateTask = async () => {
-          let acc: StoredAccount | null = null;
-          const snap = await getDoc(doc(this.db!, 'accounts', input));
-          if (snap.exists()) {
-            acc = snap.data() as StoredAccount;
-          } else {
-            const eDoc = await getDoc(doc(this.db!, 'accounts', normInput));
-            if (eDoc.exists()) acc = eDoc.data() as StoredAccount;
-          }
-
-          if (acc) {
-            acc.password = newPassword;
-            acc.mustChangePassword = false;
-            acc.updatedAt = new Date().toISOString();
-            const uKey = acc.username.toLowerCase();
-            const eKey = acc.email.toLowerCase();
-            const normKey = uKey.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-            const ops = [
-              setDoc(doc(this.db!, 'accounts', uKey), acc, { merge: true }),
-              setDoc(doc(this.db!, 'accounts', eKey), acc, { merge: true }),
-              setDoc(doc(this.db!, 'users', acc.id), {
-                must_change_password: false,
-                updated_at: acc.updatedAt,
-              }, { merge: true }),
-              setDoc(doc(this.db!, 'users', eKey), {
-                must_change_password: false,
-                updated_at: acc.updatedAt,
-              }, { merge: true }),
-            ];
-            if (normKey !== uKey) {
-              ops.push(setDoc(doc(this.db!, 'accounts', normKey), acc, { merge: true }));
-            }
-            await Promise.all(ops);
-          }
+        await fbUpdatePassword(this.auth.currentUser, cleanNew);
+        updated = true;
+        if (this.db) {
+          await setDoc(
+            doc(this.db, 'users', this.auth.currentUser.uid),
+            {
+              must_change_password: false,
+              updated_at: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+        }
+      } catch (err: any) {
+        return {
+          success: false,
+          message:
+            err?.code === 'auth/requires-recent-login'
+              ? 'Por seguridad, vuelve a iniciar sesión antes de cambiar tu contraseña.'
+              : err?.message || 'No se pudo actualizar la contraseña en Firebase Auth.',
         };
-
-        await Promise.race([
-          updateTask(),
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
-        ]);
-      } catch (err) {
-        console.warn('[Firestore] Offline o timeout actualizando contraseña en Firestore:', err);
       }
     }
 
-    // 2. Update local accounts
-    const accounts = this.getStoredAccounts();
-    const account = accounts.find(
-      (a) =>
-        a.email.toLowerCase() === input ||
-        a.username.toLowerCase() === input ||
-        a.username.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === normInput
-    );
-    if (account) {
-      account.password = newPassword;
-      account.mustChangePassword = false;
-      account.updatedAt = new Date().toISOString();
-      this.saveStoredAccounts(accounts);
+    if (backendApi.hasToken()) {
+      try {
+        const res = await backendApi.changePassword({
+          currentPassword,
+          newPassword: cleanNew,
+        });
+        if (res?.success) {
+          updated = true;
+        } else if (!updated && res?.error) {
+          return { success: false, message: res.error };
+        }
+      } catch (e) {
+        console.warn('backendApi.changePassword error:', e);
+      }
     }
 
-    const targetUserId = this.currentUser?.id || account?.id;
-    const targetEmail = this.currentUser?.email || account?.email || input;
-
-    try {
-      await backendApi.changePassword({
-        userId: targetUserId,
-        email: targetEmail,
-        newPassword,
-      });
-    } catch (e) {
-      console.warn('backendApi.changePassword error:', e);
+    if (!updated) {
+      return { success: false, message: 'No se pudo actualizar la contraseña.' };
     }
 
     if (this.currentUser) {
       this.currentUser.must_change_password = false;
       this.persistCurrentUser();
       this.notify();
-    } else if (account) {
-      const profile: UserProfile = {
-        id: account.id,
-        email: account.email,
-        full_name: account.fullName || account.username,
-        username: account.username,
-        must_change_password: false,
-        avatar_url: account.avatarUrl || this.getSavedAvatar(account.id, account.username, account.email),
-        role: 'user',
-        created_at: account.createdAt,
-      };
-      this.currentUser = profile;
-      this.persistCurrentUser();
-      this.notify();
-    } else {
-      let loggedIn = false;
-      try {
-        const sLogin = await backendApi.login(input, newPassword);
-        if (sLogin?.user) {
-          const profile: UserProfile = {
-            id: sLogin.user.id,
-            email: sLogin.user.email,
-            full_name: sLogin.user.username,
-            username: sLogin.user.username,
-            must_change_password: false,
-            avatar_url: sLogin.user.avatar_url || this.getSavedAvatar(sLogin.user.id, sLogin.user.username, sLogin.user.email),
-            role: 'user',
-            created_at: sLogin.user.created_at,
-          };
-          this.currentUser = profile;
-          this.persistCurrentUser();
-          this.notify();
-          loggedIn = true;
-        }
-      } catch {}
-
-      if (!loggedIn) {
-        const cleanName = input.includes('@') ? input.split('@')[0] : input;
-        const cleanMail = input.includes('@') ? input : `${cleanName}@pronounceit.app`;
-        const profile: UserProfile = {
-          id: targetUserId || `usr-${Date.now().toString(36)}`,
-          email: cleanMail,
-          full_name: cleanName,
-          username: cleanName,
-          must_change_password: false,
-          role: 'user',
-          created_at: new Date().toISOString(),
-        };
-        this.currentUser = profile;
-        this.persistCurrentUser();
-        this.notify();
-      }
     }
 
     return { success: true, message: 'Contraseña actualizada correctamente.' };
@@ -1206,8 +872,7 @@ class FirebaseService {
 
   public async updateUserLanguages(nativeLang: string, targetLang: string): Promise<boolean> {
     if (!this.currentUser) return false;
-    const uid = this.currentUser.id;
-    const email = this.currentUser.email?.toLowerCase();
+    const uid = this.auth?.currentUser?.uid || this.currentUser.id;
     this.currentUser.native_language = nativeLang;
     this.currentUser.target_language = targetLang;
     this.persistCurrentUser();
@@ -1215,15 +880,17 @@ class FirebaseService {
       appStorage.setItem('pronounceit_current_native_lang', nativeLang);
       appStorage.setItem('pronounceit_current_target_lang', targetLang);
     } catch {}
-    if (this.db) {
+    if (this.db && this.auth?.currentUser) {
       try {
-        const writes = [
-          setDoc(doc(this.db, 'users', uid), { native_language: nativeLang, target_language: targetLang }, { merge: true }),
-        ];
-        if (email) {
-          writes.push(setDoc(doc(this.db, 'accounts', email), { nativeLanguage: nativeLang, targetLanguage: targetLang }, { merge: true }));
-        }
-        await Promise.all(writes);
+        await setDoc(
+          doc(this.db, 'users', uid),
+          {
+            native_language: nativeLang,
+            target_language: targetLang,
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
       } catch (e) {
         console.warn('[FirebaseClient] Error actualizando idiomas en Firestore:', e);
       }
@@ -1235,10 +902,11 @@ class FirebaseService {
   public async addLearningLanguage(langCode: string): Promise<boolean> {
     const cleanCode = (langCode || 'en').trim().toLowerCase();
     const current = this.currentUser;
-    const existing: string[] = (current?.learning_languages && current.learning_languages.length > 0)
-      ? [...current.learning_languages]
-      : [current?.target_language || 'en'];
-    
+    const existing: string[] =
+      current?.learning_languages && current.learning_languages.length > 0
+        ? [...current.learning_languages]
+        : [current?.target_language || 'en'];
+
     if (!existing.includes(cleanCode)) {
       existing.push(cleanCode);
     }
@@ -1259,12 +927,13 @@ class FirebaseService {
     }
 
     const current = this.currentUser;
-    const uid = current.id;
-    const email = current.email?.toLowerCase();
-    const existing: string[] = customList || (current.learning_languages && current.learning_languages.length > 0
-      ? [...current.learning_languages]
-      : [current.target_language || 'en']);
-    
+    const uid = this.auth?.currentUser?.uid || current.id;
+    const existing: string[] =
+      customList ||
+      (current.learning_languages && current.learning_languages.length > 0
+        ? [...current.learning_languages]
+        : [current.target_language || 'en']);
+
     if (!existing.includes(cleanTarget)) {
       existing.push(cleanTarget);
     }
@@ -1278,15 +947,17 @@ class FirebaseService {
       appStorage.setItem('pronounceit_learning_languages', JSON.stringify(existing));
     } catch {}
 
-    if (this.db) {
+    if (this.db && this.auth?.currentUser) {
       try {
-        const writes = [
-          setDoc(doc(this.db, 'users', uid), { target_language: cleanTarget, learning_languages: existing }, { merge: true }),
-        ];
-        if (email) {
-          writes.push(setDoc(doc(this.db, 'accounts', email), { targetLanguage: cleanTarget, learningLanguages: existing }, { merge: true }));
-        }
-        await Promise.all(writes);
+        await setDoc(
+          doc(this.db, 'users', uid),
+          {
+            target_language: cleanTarget,
+            learning_languages: existing,
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
       } catch (e) {
         console.warn('[FirebaseClient] Error guardando cambio de idioma en Firestore:', e);
       }
@@ -1298,41 +969,44 @@ class FirebaseService {
   public async removeLearningLanguage(langCode: string): Promise<{ success: boolean; nextActiveLang?: string }> {
     const cleanCode = (langCode || '').trim().toLowerCase();
     const current = this.currentUser;
-    const existing: string[] = (current?.learning_languages && current.learning_languages.length > 0)
-      ? [...current.learning_languages]
-      : [current?.target_language || 'en'];
+    const existing: string[] =
+      current?.learning_languages && current.learning_languages.length > 0
+        ? [...current.learning_languages]
+        : [current?.target_language || 'en'];
 
     if (existing.length <= 1) {
       return { success: false };
     }
 
     const updatedList = existing.filter((l) => l.toLowerCase() !== cleanCode);
-    const nextActiveLang = (current?.target_language?.toLowerCase() === cleanCode)
-      ? updatedList[0]
-      : (current?.target_language || updatedList[0]);
+    const nextActiveLang =
+      current?.target_language?.toLowerCase() === cleanCode
+        ? updatedList[0]
+        : current?.target_language || updatedList[0];
 
     if (current) {
       current.learning_languages = updatedList;
       current.target_language = nextActiveLang;
       this.persistCurrentUser();
 
-      const uid = current.id;
-      const email = current.email?.toLowerCase();
+      const uid = this.auth?.currentUser?.uid || current.id;
 
       try {
         appStorage.setItem('pronounceit_current_target_lang', nextActiveLang);
         appStorage.setItem('pronounceit_learning_languages', JSON.stringify(updatedList));
       } catch {}
 
-      if (this.db) {
+      if (this.db && this.auth?.currentUser) {
         try {
-          const writes = [
-            setDoc(doc(this.db, 'users', uid), { target_language: nextActiveLang, learning_languages: updatedList }, { merge: true }),
-          ];
-          if (email) {
-            writes.push(setDoc(doc(this.db, 'accounts', email), { targetLanguage: nextActiveLang, learningLanguages: updatedList }, { merge: true }));
-          }
-          await Promise.all(writes);
+          await setDoc(
+            doc(this.db, 'users', uid),
+            {
+              target_language: nextActiveLang,
+              learning_languages: updatedList,
+              updated_at: new Date().toISOString(),
+            },
+            { merge: true }
+          );
         } catch (e) {
           console.warn('[FirebaseClient] Error eliminando idioma en Firestore:', e);
         }
@@ -1344,122 +1018,44 @@ class FirebaseService {
 
   public async resetPassword(
     emailOrUsername: string,
-    newPassword?: string
+    _newPassword?: string
   ): Promise<{ success: boolean; message?: string; tempPassword?: string }> {
-    const input = (emailOrUsername || '').trim();
+    const input = (emailOrUsername || '').trim().toLowerCase();
     if (!input) {
       return { success: false, message: 'Introduce tu correo electrónico o nombre de usuario.' };
     }
-    const cleanInput = input.toLowerCase();
 
-    // 1. Si se especificó una nueva contraseña personalizada
-    if (newPassword && newPassword.trim()) {
-      if (newPassword.trim().length < 4) {
-        return { success: false, message: 'La nueva contraseña debe tener al menos 4 caracteres.' };
-      }
-      const pass = newPassword.trim();
-
-      // Update in Firestore Cloud Database
-      if (this.db) {
-        try {
-          const snap = await getDoc(doc(this.db, 'accounts', cleanInput));
-          if (snap.exists()) {
-            const acc = snap.data() as StoredAccount;
-            acc.password = pass;
-            acc.mustChangePassword = false;
-            acc.updatedAt = new Date().toISOString();
-            const uKey = acc.username.toLowerCase();
-            const eKey = acc.email.toLowerCase();
-            await Promise.all([
-              setDoc(doc(this.db, 'accounts', uKey), acc, { merge: true }),
-              setDoc(doc(this.db, 'accounts', eKey), acc, { merge: true }),
-              setDoc(doc(this.db, 'users', acc.id), {
-                must_change_password: false,
-                updated_at: acc.updatedAt,
-              }, { merge: true }),
-            ]);
-          }
-        } catch (err) {
-          console.warn('[Firestore] Error en resetPassword Firestore:', err);
-        }
-      }
-
-      // Update in local accounts
-      const accounts = this.getStoredAccounts();
-      const account = accounts.find(
-        (a) => a.email.toLowerCase() === cleanInput || a.username.toLowerCase() === cleanInput
-      );
-      if (account) {
-        account.password = pass;
-        account.mustChangePassword = false;
-        this.saveStoredAccounts(accounts);
-      }
-
-      // Sincronizar con Express backend
+    // 1. Flujo oficial seguro: enlace de restablecimiento vía Firebase Auth
+    if (this.auth && input.includes('@')) {
       try {
-        await backendApi.resetPassword({ emailOrUsername: input, newPassword: pass });
-      } catch {}
-
-      return {
-        success: true,
-        message: '¡Contraseña restablecida con éxito! Ya puedes iniciar sesión con tu nueva contraseña.',
-      };
+        await sendPasswordResetEmail(this.auth, input);
+        return {
+          success: true,
+          message:
+            'Si el correo está registrado, hemos enviado un enlace seguro de restablecimiento a tu bandeja de entrada.',
+        };
+      } catch (err: any) {
+        console.warn('[FirebaseAuth] Aviso en sendPasswordResetEmail:', err?.code || err?.message);
+      }
     }
 
-    // 2. Si no se especificó nueva contraseña:
-    // Restablecer a la contraseña temporal estándar '12345'
-    const pass = '12345';
-    let userFound = false;
-
-    if (this.db) {
-      try {
-        const snap = await getDoc(doc(this.db, 'accounts', cleanInput));
-        if (snap.exists()) {
-          userFound = true;
-          const acc = snap.data() as StoredAccount;
-          acc.password = pass;
-          acc.mustChangePassword = true;
-          acc.updatedAt = new Date().toISOString();
-          const uKey = acc.username.toLowerCase();
-          const eKey = acc.email.toLowerCase();
-          await Promise.all([
-            setDoc(doc(this.db, 'accounts', uKey), acc, { merge: true }),
-            setDoc(doc(this.db, 'accounts', eKey), acc, { merge: true }),
-            setDoc(doc(this.db, 'users', acc.id), {
-              must_change_password: true,
-              updated_at: acc.updatedAt,
-            }, { merge: true }),
-          ]);
-        }
-      } catch {}
-    }
-
-    const accounts = this.getStoredAccounts();
-    const account = accounts.find(
-      (a) => a.email.toLowerCase() === cleanInput || a.username.toLowerCase() === cleanInput
-    );
-    if (account) {
-      userFound = true;
-      account.password = pass;
-      account.mustChangePassword = true;
-      this.saveStoredAccounts(accounts);
-    }
-
+    // 2. Fallback al backend Express (genera clave aleatoria y la envía únicamente por correo)
     try {
-      await backendApi.resetPassword({ emailOrUsername: input, newPassword: pass });
+      const res = await backendApi.resetPassword({ emailOrUsername: input });
+      if (res?.success) {
+        return {
+          success: true,
+          message:
+            res.message ||
+            'Si existe una cuenta asociada, hemos enviado instrucciones de restablecimiento a tu correo.',
+        };
+      }
     } catch {}
-
-    if (!userFound) {
-      return {
-        success: false,
-        message: 'No se encontró ninguna cuenta registrada con ese correo o usuario.',
-      };
-    }
 
     return {
       success: true,
-      tempPassword: '12345',
-      message: 'Tu contraseña ha sido restablecida a la temporal estándar: 12345. Al iniciar sesión se te pedirá cambiarla.',
+      message:
+        'Si existe una cuenta asociada a ese correo, recibirás instrucciones para restablecer tu contraseña.',
     };
   }
 
@@ -1473,17 +1069,60 @@ class FirebaseService {
     }
     this.currentUser = null;
     appStorage.removeItem(STORAGE_KEY_FIREBASE_USER);
+    appStorage.removeItem('pronounceit_saved_password');
     backendApi.setToken(null);
     this.notify();
   }
 
   public async deleteAccount(): Promise<{ success: boolean; message?: string }> {
     const user = this.currentUser;
-    const targetUserId = user?.id || '';
+    const targetUserId = this.auth?.currentUser?.uid || user?.id || '';
     const targetEmail = (user?.email || '').trim().toLowerCase();
     const targetUsername = (user?.username || '').trim().toLowerCase();
 
-    // 1. Eliminar permanentemente de las cuentas registradas en el dispositivo (pronounceit_registered_accounts_v1)
+    // 1. Vía segura prioritaria: Cloud Function v2 con Admin SDK (elimina subcolecciones + Auth)
+    let deletedViaCloudFunction = false;
+    if (this.auth?.currentUser) {
+      try {
+        const cfRes = await deleteUserAccountSecurely();
+        deletedViaCloudFunction = Boolean(cfRes?.success);
+      } catch (e) {
+        console.warn('[FirebaseClient] Fallback local/client en deleteAccount:', e);
+      }
+    }
+
+    // 2. Fallback cliente si la Cloud Function aún no está desplegada
+    if (!deletedViaCloudFunction && this.db && this.auth?.currentUser && targetUserId) {
+      try {
+        const wordsCol = collection(this.db, 'users', targetUserId, 'words');
+        const wSnap = await getDocs(wordsCol);
+        const testsCol = collection(this.db, 'users', targetUserId, 'test_history');
+        const tSnap = await getDocs(testsCol);
+        const batch = writeBatch(this.db);
+        wSnap.forEach((d) => batch.delete(d.ref));
+        tSnap.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(this.db, 'users', targetUserId));
+        await batch.commit();
+      } catch (e) {
+        console.warn('Firestore user docs deletion warning:', e);
+      }
+      try {
+        await deleteUser(this.auth.currentUser);
+      } catch (e) {
+        console.warn('Firebase deleteUser error (puede requerir re-autenticación):', e);
+      }
+    }
+
+    // 3. Eliminar usuario, palabras y tests en el Backend Express (protegido con JWT)
+    if (backendApi.hasToken()) {
+      try {
+        await backendApi.deleteAccount(targetUserId, targetEmail, targetUsername);
+      } catch (e) {
+        console.warn('Backend deleteAccount error:', e);
+      }
+    }
+
+    // 4. Purga total de almacenamiento local
     try {
       const accounts = this.getStoredAccounts().filter((a) => {
         const aId = a.id;
@@ -1495,12 +1134,7 @@ class FirebaseService {
         return true;
       });
       this.saveStoredAccounts(accounts);
-    } catch (e) {
-      console.warn('Error purgando cuenta de cache local:', e);
-    }
 
-    // 2. Limpieza total de almacenamiento local (credenciales recordadas, sesión y avatares)
-    try {
       appStorage.removeItem(STORAGE_KEY_FIREBASE_USER);
       appStorage.removeItem('pronounceit_remember_me');
       appStorage.removeItem('pronounceit_saved_email');
@@ -1516,48 +1150,6 @@ class FirebaseService {
       console.warn('Error limpiando almacenamiento local:', e);
     }
 
-    // 3. Eliminar usuario, palabras y tests en el Backend Express
-    try {
-      await backendApi.deleteAccount(targetUserId, targetEmail, targetUsername);
-    } catch (e) {
-      console.warn('Backend deleteAccount error:', e);
-    }
-
-    // 4. Eliminar en Firestore Cloud Database si está conectado
-    if (this.db) {
-      try {
-        if (targetUserId) {
-          try {
-            const wordsCol = collection(this.db, 'users', targetUserId, 'words');
-            const wSnap = await getDocs(wordsCol);
-            const batch = writeBatch(this.db);
-            wSnap.forEach((d) => batch.delete(d.ref));
-            const testsCol = collection(this.db, 'users', targetUserId, 'test_history');
-            const tSnap = await getDocs(testsCol);
-            tSnap.forEach((d) => batch.delete(d.ref));
-            batch.delete(doc(this.db, 'users', targetUserId));
-            await batch.commit();
-          } catch (e) {
-            console.warn('Firestore user docs deletion warning:', e);
-          }
-        }
-        if (targetUsername) await deleteDoc(doc(this.db, 'accounts', targetUsername)).catch(() => {});
-        if (targetEmail) await deleteDoc(doc(this.db, 'accounts', targetEmail)).catch(() => {});
-      } catch (e) {
-        console.warn('Firestore delete account error:', e);
-      }
-    }
-
-    // 5. Eliminar usuario en Firebase Auth si aplica
-    if (this.auth?.currentUser) {
-      try {
-        await deleteUser(this.auth.currentUser);
-      } catch (e) {
-        console.warn('Firebase deleteUser error (puede requerir re-autenticación):', e);
-      }
-    }
-
-    // 6. Finalizar sesión local y emitir cambio
     await this.signOut();
 
     return { success: true, message: 'Tu cuenta ha sido dada de baja correctamente.' };
@@ -1578,15 +1170,12 @@ class FirebaseService {
     const cleanUsername = (updates.username || '').trim();
     const cleanEmail = (updates.email || '').trim().toLowerCase();
 
-    if (updates.newPassword && updates.newPassword.length < 6) {
+    if (updates.newPassword && updates.newPassword.trim().length < 6) {
       return { success: false, message: 'La nueva contraseña debe tener al menos 6 caracteres.' };
     }
 
-    if (!this.currentUser) {
-      return { success: false, message: 'No hay usuario autenticado.' };
-    }
-
     const current = this.currentUser;
+    const uid = this.auth?.currentUser?.uid || current.id;
     const resolvedAvatar = updates.avatarUrl !== undefined ? updates.avatarUrl : current.avatar_url;
 
     this.currentUser = {
@@ -1599,110 +1188,64 @@ class FirebaseService {
     this.persistCurrentUser();
 
     if (resolvedAvatar) {
-      this.saveAvatar(this.currentUser.id, resolvedAvatar, this.currentUser.username, this.currentUser.email);
+      this.saveAvatar(uid, resolvedAvatar, this.currentUser.username, this.currentUser.email);
     }
     this.notify();
 
-    // Update in registered accounts array
-    try {
-      const accounts = this.getStoredAccounts();
-      const existingIdx = accounts.findIndex(
-        (a) =>
-          a.id === current.id ||
-          (a.username && current.username && a.username.toLowerCase() === current.username.toLowerCase()) ||
-          (a.email && current.email && a.email.toLowerCase() === current.email.toLowerCase())
-      );
-      if (existingIdx !== -1) {
-        accounts[existingIdx] = {
-          ...accounts[existingIdx],
-          fullName: cleanFullName || accounts[existingIdx].fullName,
-          username: cleanUsername || accounts[existingIdx].username,
-          email: cleanEmail || accounts[existingIdx].email,
-          avatarUrl: resolvedAvatar || accounts[existingIdx].avatarUrl,
-          password: updates.newPassword || accounts[existingIdx].password,
-        };
-      } else {
-        accounts.push({
-          id: current.id,
-          email: current.email,
-          username: current.username || '',
-          fullName: current.full_name,
-          password: updates.newPassword || '12345',
-          avatarUrl: resolvedAvatar,
-          mustChangePassword: false,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      this.saveStoredAccounts(accounts);
-    } catch {}
-
-    // Update in Firebase Auth (Note: photoURL must be a real HTTP web URL; Firebase Auth rejects base64 data URIs)
+    // 1. Actualizar Firebase Auth (sin guardar contraseñas en texto plano)
     if (this.auth?.currentUser) {
       try {
         const authUpdates: { displayName?: string; photoURL?: string } = {
-          displayName: cleanFullName || current.full_name,
+          displayName: this.currentUser.full_name,
         };
         if (resolvedAvatar && resolvedAvatar.startsWith('http')) {
           authUpdates.photoURL = resolvedAvatar;
         }
         await fbUpdateProfile(this.auth.currentUser, authUpdates);
         if (updates.newPassword) {
-          await fbUpdatePassword(this.auth.currentUser, updates.newPassword);
+          await fbUpdatePassword(this.auth.currentUser, updates.newPassword.trim());
         }
       } catch (err) {
         console.warn('[Firebase] Error actualizando perfil Auth:', err);
       }
     }
 
-    // Update in Firestore
-    if (this.db) {
+    // 2. Actualizar documento propio en Firestore (aislado estrictamente en users/{uid})
+    if (this.db && this.auth?.currentUser) {
       try {
-        const userData = {
-          full_name: current.full_name,
-          username: current.username,
-          avatar_url: resolvedAvatar || null,
-          email: current.email,
-          updated_at: new Date().toISOString(),
-        };
-        const uKey = current.username ? current.username.toLowerCase() : '';
-        const eKey = current.email ? current.email.toLowerCase() : '';
-        const accountUpdate: any = {
-          id: current.id,
-          username: current.username,
-          email: current.email,
-          fullName: current.full_name,
-          avatarUrl: resolvedAvatar || null,
-          updatedAt: new Date().toISOString(),
-        };
-        if (updates.newPassword) {
-          accountUpdate.password = updates.newPassword;
-        }
-
-        const promises = [
-          setDoc(doc(this.db, 'users', current.id), userData, { merge: true }),
-        ];
-        if (uKey) {
-          promises.push(setDoc(doc(this.db, 'users', uKey), userData, { merge: true }));
-          promises.push(setDoc(doc(this.db, 'accounts', uKey), accountUpdate, { merge: true }));
-        }
-        if (eKey) {
-          promises.push(setDoc(doc(this.db, 'accounts', eKey), accountUpdate, { merge: true }));
-        }
-        await Promise.all(promises);
+        await setDoc(
+          doc(this.db, 'users', uid),
+          {
+            id: uid,
+            full_name: this.currentUser.full_name,
+            username: this.currentUser.username,
+            avatar_url: resolvedAvatar || null,
+            email: this.currentUser.email,
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
       } catch (err) {
         console.warn('[Firebase] Error actualizando usuario en Firestore:', err);
       }
     }
 
-    // Synchronize with Express backend database
-    backendApi
-      .updateProfile(current.id, {
-        username: current.username,
-        avatar_url: resolvedAvatar,
-        password: updates.newPassword,
-        email: current.email,
-      })
-      .catch((e) => console.warn('Backend updateProfile error:', e));
+    // 3. Sincronizar perfil con el Backend Express (requiere JWT válido)
+    if (backendApi.hasToken()) {
+      backendApi
+        .updateProfile(uid, {
+          username: this.currentUser.username,
+          avatar_url: resolvedAvatar,
+          email: this.currentUser.email,
+        })
+        .catch((e) => console.warn('Backend updateProfile error:', e));
+
+      if (updates.newPassword) {
+        backendApi
+          .changePassword({ newPassword: updates.newPassword.trim() })
+          .catch((e) => console.warn('Backend changePassword error:', e));
+      }
+    }
 
     return { success: true, message: 'Perfil actualizado correctamente.', user: this.currentUser };
   }

@@ -176,13 +176,17 @@ class BackendApiClient {
   }
 
   // ─── Auth Endpoints ──────────────────────────────────────────────
-  public async register(email: string, username: string) {
+  public async register(email: string, username: string, password?: string) {
     const res = await this.fetchWithTimeout(`${BASE_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, username }),
+      body: JSON.stringify({ email, username, ...(password ? { password } : {}) }),
     }, 15000);
-    return res.json();
+    const data = await res.json();
+    if (data?.token) {
+      this.setToken(data.token);
+    }
+    return data;
   }
 
   /**
@@ -226,7 +230,7 @@ class BackendApiClient {
 
   public async updateProfile(
     userId: string,
-    data: { username?: string; avatar_url?: string; password?: string; email?: string }
+    data: { username?: string; avatar_url?: string; email?: string }
   ) {
     const res = await this.fetchWithTimeout(`${BASE_URL}/auth/profile`, {
       method: 'PUT',

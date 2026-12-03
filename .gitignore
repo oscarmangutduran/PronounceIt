@@ -9,13 +9,20 @@ coverage/
 *.env.local
 .expo/
 
-# Android build outputs & binaries
+# Android build outputs & binaries & release keystores
 *.apk
 *.aab
+*.jks
+*.keystore
+!client/android/app/debug.keystore
 .gradle/
 client/android/app/build/
 client/android/.gradle/
 .vercel
+
+# Runtime database files (never commit user PII or hashes)
+server/data/db.json
+server/data/*.tmp
 
 # Firebase & Cloud Credentials & Secrets
 *serviceAccountKey*.json
@@ -25,5 +32,6 @@ client/android/.gradle/
 *.key
 .runtimeconfig.json
 .secret.local
+functions/.secret.local
 functions/lib/
 functions/node_modules/

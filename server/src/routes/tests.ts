@@ -1,21 +1,22 @@
 import { Router, Request, Response } from 'express';
 import { getDb, saveDb, TestRecord } from '../db.js';
 import crypto from 'crypto';
-import { optionalAuth } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 
+// Todas las rutas de evaluaciones exigen JWT válido y operan exclusivamente sobre req.user.userId
+router.use(requireAuth);
+
 // GET /api/tests
-router.get('/', optionalAuth, async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const db = await getDb();
-    const { userId, type, level } = req.query;
+    const { type, level } = req.query;
 
-    let result = [...db.tests];
+    let result = db.tests.filter((t) => t.userId === ownerId);
 
-    if (userId && typeof userId === 'string') {
-      result = result.filter((t) => t.userId === userId);
-    }
     if (type && typeof type === 'string') {
       result = result.filter((t) => t.type === type);
     }
@@ -23,7 +24,6 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
       result = result.filter((t) => t.level.toLowerCase() === level.toLowerCase());
     }
 
-    // Sort by timestamp descending
     result.sort((a, b) => b.timestamp - a.timestamp);
 
     return res.json({
@@ -38,11 +38,11 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // POST /api/tests
-router.post('/', optionalAuth, async (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const db = await getDb();
     const {
-      userId,
       type,
       title,
       level,
@@ -55,16 +55,19 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
       timestamp,
       vocabularyQuestions,
       irregularVerbQuestions,
-    } = req.body;
+    } = req.body || {};
 
     const safeTotal = Math.max(0, Number(totalQuestions) || 0);
-    const safeCorrect = safeTotal > 0 ? Math.min(safeTotal, Math.max(0, Number(correctCount) || 0)) : Math.max(0, Number(correctCount) || 0);
+    const safeCorrect =
+      safeTotal > 0
+        ? Math.min(safeTotal, Math.max(0, Number(correctCount) || 0))
+        : Math.max(0, Number(correctCount) || 0);
     const safeScore10 = Math.min(10, Math.max(0, Number(scoreOutOfTen) || 0));
     const safePct = Math.min(100, Math.max(0, Number(percentage) || 0));
 
     const newTest: TestRecord = {
-      id: req.body.id || 'test_' + crypto.randomUUID().slice(0, 8),
-      userId: userId || undefined,
+      id: req.body.id || 'test_' + crypto.randomUUID().slice(0, 12),
+      userId: ownerId,
       type: type || 'vocabulary',
       title: title || 'Evaluación de Nivel',
       level: level || 'A1-C2',
@@ -93,12 +96,13 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // DELETE /api/tests/:id
-router.delete('/:id', optionalAuth, async (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const { id } = req.params;
     const db = await getDb();
     const initialLen = db.tests.length;
-    db.tests = db.tests.filter((t) => t.id !== id);
+    db.tests = db.tests.filter((t) => !(t.id === id && t.userId === ownerId));
 
     if (db.tests.length === initialLen) {
       return res.status(404).json({ error: 'Registro de evaluación no encontrado.' });
@@ -116,16 +120,17 @@ router.delete('/:id', optionalAuth, async (req: Request, res: Response) => {
   }
 });
 
-// DELETE /api/tests (Clear all)
-router.delete('/', optionalAuth, async (req: Request, res: Response) => {
+// DELETE /api/tests (Limpia únicamente el historial del usuario autenticado)
+router.delete('/', async (req: Request, res: Response) => {
   try {
+    const ownerId = req.user!.userId;
     const db = await getDb();
-    db.tests = [];
+    db.tests = db.tests.filter((t) => t.userId !== ownerId);
     await saveDb();
 
     return res.json({
       success: true,
-      message: 'Historial de evaluaciones restablecido.',
+      message: 'Tu historial de evaluaciones ha sido restablecido.',
     });
   } catch (error) {
     console.error('Error en DELETE /api/tests:', error);

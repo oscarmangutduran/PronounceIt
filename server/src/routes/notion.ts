@@ -61,8 +61,7 @@ function resolveNotionToken(clientToken?: string): string {
   const token =
     (clientToken || '').trim() ||
     (process.env.NOTION_API_KEY || '').trim() ||
-    (process.env.NOTION_TOKEN || '').trim() ||
-    (process.env.EXPO_PUBLIC_NOTION_API_KEY || '').trim();
+    (process.env.NOTION_TOKEN || '').trim();
   return token;
 }
 

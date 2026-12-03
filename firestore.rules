@@ -21,17 +21,39 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Evita almacenar contraseñas en texto plano en documentos de Firestore
+    function hasNoPasswordField(data) {
+      return !('password' in data);
+    }
+
+    // Evita auto-escalada de privilegios en el documento de perfil
+    function hasSafeRoleOnCreate(data) {
+      return !('role' in data) || data.role == 'user';
+    }
+
+    function hasUnchangedOrSafeRoleOnUpdate(newData, oldData) {
+      return !('role' in newData) ||
+        (oldData != null && 'role' in oldData && newData.role == oldData.role) ||
+        newData.role == 'user';
+    }
+
     // ============================================================================
     // COLECCIÓN DE USUARIOS: AISLAMIENTO ESTRICTO POR UID
     // ============================================================================
     match /users/{userId} {
-      // Solo el propietario puede consultar, actualizar o borrar su perfil
-      allow read, update, delete: if isOwner(userId);
-      
-      // Permitir la creación de su propio perfil con el UID correspondiente
-      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow read, delete: if isOwner(userId);
 
-      // Subcolecciones privadas del usuario (palabras personales, categorías, historial de tests)
+      allow create: if isOwner(userId)
+        && hasNoPasswordField(request.resource.data)
+        && hasSafeRoleOnCreate(request.resource.data)
+        && (!('id' in request.resource.data) || request.resource.data.id == userId);
+
+      allow update: if isOwner(userId)
+        && hasNoPasswordField(request.resource.data)
+        && hasUnchangedOrSafeRoleOnUpdate(request.resource.data, resource.data)
+        && (!('id' in request.resource.data) || request.resource.data.id == userId);
+
+      // Subcolecciones privadas del usuario (vocabulario, categorías, historial de tests)
       match /words/{wordId} {
         allow read, write: if isOwner(userId);
       }
@@ -54,32 +76,29 @@ service cloud.firestore {
     // CATÁLOGO GLOBAL DE VOCABULARIO (SOLO LECTURA PARA AUTENTICADOS)
     // ============================================================================
     match /words/{wordId} {
-      // Los usuarios autenticados pueden consultar el diccionario común
       allow read: if isAuthenticated();
-      // Ningún cliente puede modificar o borrar el catálogo global directamente
-      // Solo Cloud Functions o Admin SDK tienen permisos de escritura
+      // Solo Cloud Functions o Admin SDK pueden modificar el catálogo global
       allow write: if false;
     }
 
     // ============================================================================
-    // HISTORIAL GLOBAL DE EXÁMENES
+    // HISTORIAL GLOBAL DE EXÁMENES (AISLAMIENTO ESTRICTO POR userId)
     // ============================================================================
     match /test_history/{testId} {
-      // Lectura permitida si el registro pertenece al usuario autenticado
-      allow read: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid);
-      // Creación permitida solo si el UID enviado coincide con el del token
+      allow get: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid);
+      allow list: if isAuthenticated() && resource.data.userId == request.auth.uid;
       allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      // Actualización y borrado solo por su propio autor
-      allow update, delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId;
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
     }
 
     // ============================================================================
-    // COLECCIÓN DE CUENTAS INTERNAS (PROTECCIÓN TOTAL)
+    // COLECCIÓN LEGACY DE CUENTAS (BLOQUEO TOTAL - SOLO ADMIN SDK)
     // ============================================================================
-    // Previene la lectura o modificación pública de cuentas y contraseñas
     match /accounts/{docId} {
       allow read, write: if false;
     }
-
   }
 }

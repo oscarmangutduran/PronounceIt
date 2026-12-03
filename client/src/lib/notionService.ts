@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { WordItem, CategoryItem } from '../types';
 import { appStorage } from './storage';
 import { firebaseService } from './firebaseClient';
+import { backendApi } from './apiClient';
 import { normalizeEntityKey } from './categoryUtils';
 
 export interface NotionUserConfig {
@@ -211,9 +212,14 @@ class NotionService {
 
     for (const base of bases) {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const token = backendApi.getToken();
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
         const res = await fetch(`${base}/notion/${endpoint}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => null);

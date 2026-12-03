@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
@@ -7,7 +8,6 @@ export interface AuthPayload {
   username: string;
 }
 
-// Extiende el tipo Request de Express para incluir el usuario autenticado
 declare global {
   namespace Express {
     interface Request {
@@ -16,12 +16,38 @@ declare global {
   }
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'pronounceit_fallback_secret_dev_only';
+function resolveJwtSecret(): string {
+  const configured = (process.env.JWT_SECRET || '').trim();
+  if (configured.length >= 32) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      '[SECURITY] JWT_SECRET debe estar configurado con al menos 32 caracteres en producción.'
+    );
+  }
+
+  // En desarrollo local generamos un secreto efímero por proceso (nunca un secreto fijo en código)
+  const ephemeral = crypto.randomBytes(48).toString('hex');
+  console.warn(
+    '[SECURITY] JWT_SECRET no configurado o demasiado corto (<32 chars). Usando secreto efímero para desarrollo local.'
+  );
+  return ephemeral;
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 /**
- * Middleware que verifica el token JWT en el header Authorization.
- * Si el token es válido, adjunta `req.user` con los datos del usuario.
- * Si no, responde 401.
+ * Verifica y decodifica un JWT firmado por este servidor.
+ */
+export function verifyToken(token: string): AuthPayload {
+  return jwt.verify(token, JWT_SECRET) as AuthPayload;
+}
+
+/**
+ * Middleware obligatorio: verifica el token JWT en el header Authorization.
+ * Si el token es válido, adjunta `req.user`. En caso contrario responde 401.
  */
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
@@ -34,11 +60,10 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const token = authHeader.split(' ')[1];
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthPayload;
-    req.user = decoded;
+    req.user = verifyToken(token);
     next();
   } catch (err: any) {
-    if (err.name === 'TokenExpiredError') {
+    if (err?.name === 'TokenExpiredError') {
       res.status(401).json({ error: 'Sesión expirada. Por favor inicia sesión de nuevo.' });
     } else {
       res.status(401).json({ error: 'Token inválido.' });
@@ -47,24 +72,55 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 }
 
 /**
- * Middleware que verifica el token JWT si está presente.
- * Si no está presente o no es válido, continúa sin req.user para permitir consultas por userId.
+ * Middleware opcional: valida el token si viene presente sin bloquear el paso.
  */
 export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
-
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next();
   }
 
   const token = authHeader.split(' ')[1];
-
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthPayload;
-    req.user = decoded;
+    req.user = verifyToken(token);
   } catch {
-    // Si el token expiró o es inválido, continúa sin req.user
+    // Token inválido o expirado: continuar sin req.user
   }
+  next();
+}
+
+/**
+ * Middleware administrativo para proteger rutas sensibles (reportes PII, envíos masivos).
+ * Requiere cabecera `x-admin-key` coincidente con `process.env.ADMIN_API_KEY`.
+ */
+export function requireAdminKey(req: Request, res: Response, next: NextFunction): void {
+  const expectedKey = (process.env.ADMIN_API_KEY || '').trim();
+  if (!expectedKey) {
+    res.status(503).json({
+      error: 'Endpoint administrativo deshabilitado: ADMIN_API_KEY no está configurada en el servidor.',
+    });
+    return;
+  }
+
+  const providedHeader =
+    (typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '').trim();
+
+  if (!providedHeader) {
+    res.status(401).json({ error: 'No autorizado. Se requiere cabecera x-admin-key.' });
+    return;
+  }
+
+  const expectedBuf = Buffer.from(expectedKey, 'utf8');
+  const providedBuf = Buffer.from(providedHeader, 'utf8');
+
+  if (
+    expectedBuf.length !== providedBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    res.status(403).json({ error: 'Acceso denegado. Clave administrativa inválida.' });
+    return;
+  }
+
   next();
 }
 

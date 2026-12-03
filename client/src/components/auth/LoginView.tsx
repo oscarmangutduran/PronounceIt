@@ -82,10 +82,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
     return saved !== null ? saved : '';
   });
   const [password, setPassword] = useState(() => {
-    const isRemembered = appStorage.getItem('pronounceit_remember_me') === 'true';
-    if (!isRemembered) return '';
-    const saved = appStorage.getItem('pronounceit_saved_password');
-    return saved !== null ? saved : '';
+    // Seguridad: purgar cualquier contraseña en texto plano guardada por versiones antiguas
+    appStorage.removeItem('pronounceit_saved_password');
+    return '';
   });
   const [showPassword, setShowPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -232,7 +231,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         if (rememberMe) {
           appStorage.setItem('pronounceit_remember_me', 'true');
           appStorage.setItem('pronounceit_saved_email', targetIdentifier);
-          appStorage.setItem('pronounceit_saved_password', newPassword);
+          appStorage.removeItem('pronounceit_saved_password');
           if (username) appStorage.setItem('pronounceit_saved_username', username.trim());
         }
         vocabService.syncWithCloud().catch(() => {});
@@ -276,7 +275,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         if (rememberMe) {
           appStorage.setItem('pronounceit_remember_me', 'true');
           appStorage.setItem('pronounceit_saved_email', email.trim());
-          appStorage.setItem('pronounceit_saved_password', password.trim());
+          appStorage.removeItem('pronounceit_saved_password');
           appStorage.setItem('pronounceit_saved_username', username.trim());
         }
         const notice = (res as any).welcomeEmailNotice || (res as any).emailNotice;
@@ -313,17 +312,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
         vocabService.syncWithCloud().catch(() => {});
         testHistoryService.syncWithCloud().catch(() => {});
 
-        if (res.mustChangePassword || res.user?.must_change_password || cleanPass === '12345') {
+        if (res.mustChangePassword || res.user?.must_change_password) {
           setMode('change_password');
           setError(null);
-          setSuccess('Por seguridad, debes cambiar tu contraseña provisional (12345) antes de continuar.');
+          setSuccess('Por seguridad, debes cambiar tu contraseña provisional antes de continuar.');
           return;
         }
 
         if (rememberMe) {
           appStorage.setItem('pronounceit_remember_me', 'true');
           appStorage.setItem('pronounceit_saved_email', email.trim());
-          appStorage.setItem('pronounceit_saved_password', password);
+          appStorage.removeItem('pronounceit_saved_password');
           if (username) appStorage.setItem('pronounceit_saved_username', username.trim());
         } else {
           appStorage.removeItem('pronounceit_remember_me');

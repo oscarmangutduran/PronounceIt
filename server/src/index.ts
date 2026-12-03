@@ -17,17 +17,32 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS for all local development ports (Vite default is 3000 or 5173)
+const ALLOWED_ORIGINS = new Set(
+  [
+    ...(process.env.CLIENT_ORIGIN || '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter((o) => o && o !== '*'),
+    'https://pronounceit-sand.vercel.app',
+  ]
+);
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps, curl, or same-origin)
+      // Permitir apps móviles nativas / curl sin cabecera Origin
       if (!origin) return callback(null, true);
-      // Allow any localhost origin
-      if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+      // Permitir localhost solo fuera de producción
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))
+      ) {
         return callback(null, true);
       }
-      return callback(null, true);
+      if (ALLOWED_ORIGINS.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origen CORS no permitido: ${origin}`));
     },
     credentials: true,
   })
@@ -67,7 +82,11 @@ app.use((_req: Request, res: Response) => {
 // Global Error Handler
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('Server Error:', err);
-  res.status(500).json({ error: 'Internal Server Error', message: err.message });
+  const isProd = process.env.NODE_ENV === 'production';
+  res.status(500).json({
+    error: 'Internal Server Error',
+    ...(isProd ? {} : { message: err.message }),
+  });
 });
 
 // Initialize DB and start server
