@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -80,8 +80,6 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showAddLangModal, setShowAddLangModal] = useState(false);
   const [isOnline, setIsOnline] = useState(networkService.isOnline());
-  const userWrapperRef = useRef<any>(null);
-  const langWrapperRef = useRef<any>(null);
 
   useEffect(() => {
     const unsubNet = networkService.subscribe(setIsOnline);
@@ -90,7 +88,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
     };
   }, []);
 
-  // Cerrar menús desplegables al hacer clic fuera o pulsar Escape en Web
+  // Cerrar menús desplegables con Escape o clic fuera del selector de idiomas en Web
   useEffect(() => {
     if (Platform.OS !== 'web' || (!showDropdown && !showLangDropdown)) return;
     if (typeof document === 'undefined') return;
@@ -99,16 +97,9 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
       const target = event.target as Node | null;
       if (!target) return;
 
-      if (showDropdown) {
-        const userNode = userWrapperRef.current as HTMLElement | null;
-        if (!userNode || (typeof userNode.contains === 'function' && !userNode.contains(target))) {
-          setShowDropdown(false);
-        }
-      }
-
       if (showLangDropdown) {
-        const langNode = langWrapperRef.current as HTMLElement | null;
-        if (!langNode || (typeof langNode.contains === 'function' && !langNode.contains(target))) {
+        const langNode = document.getElementById('pronounceit-lang-dropdown-wrapper');
+        if (!langNode || !langNode.contains(target)) {
           setShowLangDropdown(false);
         }
       }
@@ -121,12 +112,10 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [showDropdown, showLangDropdown]);
@@ -324,7 +313,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
       {/* RIGHT: Language Switcher Flags + Add (+) Button + Offline Badge + User Avatar */}
       <View style={styles.rightActions}>
         {/* Language Switcher Bar: Dropdown if multiple languages, or single flag if 1 language */}
-        <View ref={langWrapperRef} style={styles.langSwitcherWrapper}>
+        <View nativeID="pronounceit-lang-dropdown-wrapper" style={styles.langSwitcherWrapper}>
           <View style={[styles.langSwitcherContainer, !isDark && styles.langSwitcherContainerLight]}>
             {langList.length > 1 ? (
               <TouchableOpacity
@@ -469,11 +458,11 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
         )}
 
         {/* User Avatar Circle */}
-        <View ref={userWrapperRef} style={styles.userWrapper}>
+        <View style={styles.userWrapper}>
           <TouchableOpacity
             style={styles.avatarButton}
             onPress={() => {
-              setShowDropdown(!showDropdown);
+              setShowDropdown((prev) => !prev);
               setShowLangDropdown(false);
             }}
             activeOpacity={0.8}
@@ -484,126 +473,21 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
               <Text style={styles.avatarLetter}>{initial}</Text>
             )}
           </TouchableOpacity>
-
-          {/* Dropdown Menu (Web inline; Native usa Modal transparente para cerrar al tocar fuera) */}
-          {showDropdown && Platform.OS === 'web' && (
-            <View style={[styles.dropdownMenu, !isDark && styles.dropdownMenuLight]}>
-              <View style={[styles.dropdownHeader, !isDark && styles.dropdownHeaderLight]}>
-                <View style={styles.dropdownAvatar}>
-                  {currentUser?.avatar_url ? (
-                    <Image source={{ uri: currentUser.avatar_url }} style={styles.avatarImg} />
-                  ) : (
-                    <Text style={styles.avatarLetter}>{initial}</Text>
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.dropdownName, !isDark && styles.dropdownNameLight]} numberOfLines={1}>
-                    {currentUser?.full_name || currentUser?.username || 'Usuario PronounceIt'}
-                  </Text>
-                  <Text style={[styles.dropdownEmail, !isDark && styles.dropdownEmailLight]} numberOfLines={1}>
-                    {currentUser?.email || 'estudiante@pronounceit.com'}
-                  </Text>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={styles.dropdownItem}
-                onPress={() => {
-                  setShowDropdown(false);
-                  onOpenEditProfile();
-                }}
-              >
-                <User size={14} color={THEME.colors.crimsonLight} />
-                <Text style={[styles.dropdownItemText, !isDark && styles.dropdownItemTextLight]}>Editar perfil</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.dropdownItem}
-                onPress={() => {
-                  setShowDropdown(false);
-                  onTabChange('settings');
-                }}
-              >
-                <Settings size={14} color={!isDark ? '#64748b' : THEME.colors.textMuted} />
-                <Text style={[styles.dropdownItemText, !isDark && styles.dropdownItemTextLight]}>Ajustes de pronunciación</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.dropdownItem}
-                onPress={() => {
-                  setShowDropdown(false);
-                  onTabChange('stats');
-                }}
-              >
-                <BarChart3 size={14} color={!isDark ? '#64748b' : THEME.colors.textMuted} />
-                <Text style={[styles.dropdownItemText, !isDark && styles.dropdownItemTextLight]}>Mi progreso léxico</Text>
-              </TouchableOpacity>
-
-              {!isOnline && (
-                <View style={styles.dropdownOfflineNotice}>
-                  <WifiOff size={13} color="#f59e0b" style={{ marginRight: 6 }} />
-                  <Text style={styles.dropdownOfflineText}>
-                    Modo sin conexión: datos guardados en el dispositivo.
-                  </Text>
-                </View>
-              )}
-
-              <TouchableOpacity
-                style={styles.dropdownItem}
-                onPress={() => {
-                  setShowDropdown(false);
-                  onToggleTheme?.();
-                }}
-              >
-                {isDark ? <Sun size={14} color="#fbbf24" /> : <Moon size={14} color="#6366f1" />}
-                <Text style={[styles.dropdownItemText, !isDark && styles.dropdownItemTextLight]}>
-                  {isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-                </Text>
-              </TouchableOpacity>
-
-              <View style={[styles.dropdownDivider, !isDark && styles.dropdownDividerLight]} />
-
-              <TouchableOpacity
-                style={[styles.dropdownItem, { paddingVertical: 8 }]}
-                onPress={() => {
-                  setShowDropdown(false);
-                  setShowDeleteModal(true);
-                }}
-              >
-                <UserX size={14} color="#f87171" />
-                <Text style={[styles.dropdownItemText, { color: '#f87171', fontWeight: '600' }]}>
-                  Darme de baja
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.dropdownItem, { paddingVertical: 8 }]}
-                onPress={() => {
-                  setShowDropdown(false);
-                  onLogout();
-                }}
-              >
-                <LogOut size={14} color="#f87171" />
-                <Text style={[styles.dropdownItemText, { color: '#f87171', fontWeight: '600' }]}>
-                  Cerrar sesión
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
         </View>
       </View>
 
-      {/* Dropdown Menu en móvil nativo (Android/iOS): Modal transparente para cerrar al tocar fuera */}
-      {Platform.OS !== 'web' && (
-        <Modal
-          visible={showDropdown}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setShowDropdown(false)}
-        >
+      {/* Dropdown Menu universal (Web + Android/iOS): Modal transparente con backdrop completo para cerrar al pinchar fuera */}
+      <Modal
+        visible={showDropdown}
+        transparent
+        animationType="none"
+        onRequestClose={() => setShowDropdown(false)}
+      >
+        <View style={StyleSheet.absoluteFill}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => setShowDropdown(false)}
+            accessibilityLabel="Cerrar menú de usuario"
           />
           <View
             style={[
@@ -713,8 +597,8 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-        </Modal>
-      )}
+        </View>
+      </Modal>
 
       <ConfirmModal
         isOpen={showDeleteModal}
