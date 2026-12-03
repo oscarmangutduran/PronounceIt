@@ -456,18 +456,18 @@ const htmlContent = `<!DOCTYPE html>
         }
       </div>
       <h1 class="cover-title" style="border:none; justify-content:center; margin-top:0;">Pronounce<span>It</span></h1>
-      <p class="cover-subtitle">Guía Práctica de Usuario: Cómo aprender vocabulario, mejorar tu pronunciación y mantener tu racha día a día</p>
+      <p class="cover-subtitle">Guía Práctica de Usuario: Cómo aprender vocabulario, perfeccionar tu pronunciación y organizar tu estudio en cualquier dispositivo</p>
 
       <div class="cover-badge-row">
         <span class="badge badge-crimson">📱 Móvil y Ordenador</span>
-        <span class="badge badge-amber">🔥 Contador de Rachas</span>
-        <span class="badge badge-purple">🔊 Pronunciación Fácil</span>
+        <span class="badge badge-purple">🔊 Pronunciación IPA</span>
+        <span class="badge badge-amber">📝 Sync con Notion</span>
         <span class="badge badge-green">🌍 Hasta 10 Idiomas</span>
       </div>
 
       <div class="cover-summary-card">
         <h4>👋 ¡Bienvenido a PronounceIt!</h4>
-        <p>Este manual te explica de forma sencilla y paso a paso cómo aprovechar cada rincón de la aplicación: desde cómo guardar tus primeras palabras y escuchar cómo se pronuncian, hasta cómo organizar tus propios temas de estudio, mantener tu racha diaria encendida, practicar con tarjetas, hacer exámenes y hablar en vivo con otros estudiantes.</p>
+        <p>Este manual te explica de forma sencilla y paso a paso cómo aprovechar cada sección de la aplicación: desde guardar tus primeras palabras con traducción y oraciones reales, escuchar su pronunciación y organizar tus categorías, hasta practicar con tarjetas Flashcards, hacer exámenes dinámicos, sincronizar tu base de datos de Notion y practicar en aulas de voz.</p>
       </div>
     </div>
 
@@ -477,7 +477,7 @@ const htmlContent = `<!DOCTYPE html>
         <span>Guía paso a paso para estudiantes</span>
       </div>
       <div style="text-align:right;">
-        <span>Versión 1.7.2</span>
+        <span>Versión 1.7.4</span>
       </div>
     </div>
   </div>
@@ -492,37 +492,37 @@ const htmlContent = `<!DOCTYPE html>
     <div class="toc-title">¿Qué encontrarás en esta guía?</div>
     <ul class="toc-list">
       <li class="toc-item"><span>1. ¿Para qué sirve PronounceIt y cómo te ayuda?</span><span class="sec-tag">Sección 1</span></li>
-      <li class="toc-item"><span>2. Cómo instalar la app en tu móvil (Android e iPhone) o usarla en el ordenador</span><span class="sec-tag">Sección 2</span></li>
-      <li class="toc-item"><span>3. Tu cuenta, tus idiomas de estudio y tu perfil</span><span class="sec-tag">Sección 3</span></li>
-      <li class="toc-item"><span>4. Cómo guardar palabras nuevas sin esfuerzo</span><span class="sec-tag">Sección 4</span></li>
-      <li class="toc-item"><span>5. Cómo organizar, editar y eliminar tus Categorías y Subcategorías</span><span class="sec-tag">Sección 5</span></li>
-      <li class="toc-item"><span>6. Cómo funciona tu Racha Diaria (🔥)</span><span class="sec-tag">Sección 6</span></li>
+      <li class="toc-item"><span>2. Cómo instalar la app en Android, iOS o usarla en el ordenador</span><span class="sec-tag">Sección 2</span></li>
+      <li class="toc-item"><span>3. Tu cuenta, menú de perfil, tema e idiomas de estudio</span><span class="sec-tag">Sección 3</span></li>
+      <li class="toc-item"><span>4. Cómo añadir, traducir y generar oraciones de ejemplo</span><span class="sec-tag">Sección 4</span></li>
+      <li class="toc-item"><span>5. Cómo organizar, editar y filtrar Categorías y Subcategorías</span><span class="sec-tag">Sección 5</span></li>
+      <li class="toc-item"><span>6. Sincronización bidireccional con Notion</span><span class="sec-tag">Sección 6</span></li>
       <li class="toc-item"><span>7. Practicar con Tarjetas de Memoria (Flashcards)</span><span class="sec-tag">Sección 7</span></li>
-      <li class="toc-item"><span>8. Ponerte a prueba con los Exámenes (Tests)</span><span class="sec-tag">Sección 8</span></li>
-      <li class="toc-item"><span>9. Consultar tus Estadísticas y tu avance</span><span class="sec-tag">Sección 9</span></li>
-      <li class="toc-item"><span>10. Aulas de Voz 24/7 para practicar hablando y Ajustes de la app</span><span class="sec-tag">Sección 10</span></li>
+      <li class="toc-item"><span>8. Exámenes dinámicos (Tests) y Verbos Irregulares</span><span class="sec-tag">Sección 8</span></li>
+      <li class="toc-item"><span>9. Consultar tus Estadísticas e Historial de Evaluaciones</span><span class="sec-tag">Sección 9</span></li>
+      <li class="toc-item"><span>10. Aulas de Voz en Discord, copias CSV, modo Offline y Ajustes</span><span class="sec-tag">Sección 10</span></li>
     </ul>
   </div>
 
   <h1><span class="sec-number">1</span> ¿Para qué sirve PronounceIt?</h1>
-  <p>Cuando aprendemos un idioma como el inglés, muchas veces apuntamos palabras sueltas en una libreta o en el móvil, pero al cabo de unos días olvidamos <strong>cómo se pronuncian realmente</strong> o en qué frases se usan. <strong>PronounceIt</strong> es tu cuaderno inteligente de vocabulario y pronunciación:</p>
+  <p>Cuando aprendemos un idioma muchas veces apuntamos palabras sueltas en notas, pero al cabo de unos días olvidamos <strong>cómo se pronuncian realmente</strong> o en qué frases cotidianas se usan. <strong>PronounceIt</strong> es tu cuaderno inteligente de vocabulario y pronunciación:</p>
 
   <div class="grid-2">
     <div class="feature-card">
-      <div class="feature-card-header">🔊 Te enseña a pronunciar sin dudas</div>
-      <p>Cada palabra te muestra cómo se lee con letras españolas fáciles de entender (por ejemplo, <em>schedule</em> &rarr; <strong>"shéd-yul"</strong>) y tiene un botón de altavoz para que la escuches al instante.</p>
+      <div class="feature-card-header">🔊 Pronunciación IPA + Audio real</div>
+      <p>Cada palabra muestra su transcripción <strong>IPA</strong>, una guía intuitiva en español (ej. <em>schedule</em> &rarr; <strong>"skéd-yul"</strong>) y un botón de altavoz <strong>🔊</strong> para escucharla al instante.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-card-header">✨ Rellena todo por ti</div>
-      <p>Tú solo escribes la palabra (en inglés o en español) y la app busca automáticamente su traducción, cómo se pronuncia, qué tipo de palabra es y dos frases de ejemplo.</p>
+      <div class="feature-card-header">✨ Traducción y oraciones precisas</div>
+      <p>Escribe la palabra en el idioma que estudias o en español y la app completa automáticamente su traducción, categoría gramatical, nivel MCER (A1–C2) y frases bilingües naturales.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-card-header">🔥 Te ayuda a ser constante</div>
-      <p>Con el contador de rachas diarias, cada día que agregas palabras nuevas sumas un día a tu racha para mantener la motivación alta.</p>
+      <div class="feature-card-header">📝 Integración con Notion y CSV</div>
+      <p>Sincroniza tus palabras, categorías y subcategorías de forma bidireccional con tu base de datos de Notion o exporta/importa tu biblioteca en formato Excel (.CSV) sin duplicados.</p>
     </div>
     <div class="feature-card">
       <div class="feature-card-header">🎯 Practicas a tu ritmo</div>
-      <p>Puedes repasar tus palabras con tarjetas giratorias (Flashcards), hacer exámenes tipo test por temas o niveles y practicar verbos irregulares.</p>
+      <p>Repasa con tarjetas giratorias (Flashcards), realiza exámenes sin límite de preguntas adaptados a todo tu vocabulario y entrena verbos irregulares.</p>
     </div>
   </div>
 
@@ -535,21 +535,21 @@ const htmlContent = `<!DOCTYPE html>
   </div>
 
   <h1><span class="sec-number">2</span> Cómo entrar e instalar la App</h1>
-  <p>Puedes usar PronounceIt desde cualquier ordenador, tablet o teléfono móvil. Todo lo que hagas en tu cuenta se guarda para que puedas seguir estudiando desde cualquier pantalla.</p>
+  <p>Puedes usar PronounceIt desde cualquier ordenador, tablet o teléfono móvil. Tu vocabulario y progreso se sincronizan con tu cuenta para continuar desde cualquier dispositivo.</p>
 
   <div class="step-item">
     <div class="step-number">1</div>
     <div>
       <div class="step-title">Desde el navegador (Ordenador, Tablet o Móvil)</div>
-      <div class="step-desc">Entra directamente en <strong>https://pronounceit-sand.vercel.app</strong> sin necesidad de instalar nada.</div>
+      <div class="step-desc">Entra directamente en <strong>https://pronounceit-sand.vercel.app</strong> sin instalar nada. La interfaz se adapta automáticamente a pantallas grandes y móviles.</div>
     </div>
   </div>
 
   <div class="step-item">
     <div class="step-number">2</div>
     <div>
-      <div class="step-title">En teléfonos Android (App Oficial)</div>
-      <div class="step-desc">Pulsa el botón <strong>"Android (APK)"</strong> que aparece en la pantalla de inicio o dentro de <em>Configuración</em>. Una vez descargado el archivo, ábrelo y pulsa <strong>Instalar</strong>. Al abrir la app verás una breve animación de bienvenida y entrarás directamente a tu espacio de estudio.</div>
+      <div class="step-title">En teléfonos Android (App Oficial APK)</div>
+      <div class="step-desc">Pulsa el botón <strong>"Android (APK)"</strong> en la pantalla de inicio o en <em>Configuración</em> (o entra en <strong>/download-apk</strong>). Descarga <code>PronounceIt-v1.7.4.apk</code>, ábrelo y pulsa <strong>Instalar</strong>.</div>
     </div>
   </div>
 
@@ -557,30 +557,30 @@ const htmlContent = `<!DOCTYPE html>
     <div class="step-number">3</div>
     <div>
       <div class="step-title">En iPhone o iPad (Apple iOS)</div>
-      <div class="step-desc">Abre la web en Safari y pulsa el botón <strong>"Apple (iOS)"</strong>. Te aparecerá una guía en pantalla explicándote cómo pulsar el botón <em>Compartir</em> y elegir <strong>"Añadir a pantalla de inicio"</strong> para tener el icono de PronounceIt junto al resto de tus apps.</div>
+      <div class="step-desc">Abre la web en <strong>Safari</strong>, pulsa el botón <strong>"Apple (iOS)"</strong> o el icono <em>Compartir</em> y selecciona <strong>"Añadir a pantalla de inicio"</strong> para usar PronounceIt a pantalla completa como una app nativa.</div>
     </div>
   </div>
 
-  <h1><span class="sec-number">3</span> Tu Cuenta, tus Idiomas y tu Perfil</h1>
+  <h1><span class="sec-number">3</span> Tu Cuenta, Perfil e Idiomas</h1>
 
   <h2>Crear cuenta o iniciar sesión</h2>
   <ul>
-    <li><strong>Crear Cuenta:</strong> Si es tu primera vez, pulsa en la pestaña <em>Crear Cuenta</em>, escribe tu nombre, usuario, correo y contraseña, y elige cuál es tu idioma nativo y qué idioma quieres aprender.</li>
-    <li><strong>Iniciar Sesión:</strong> Puedes entrar escribiendo tu correo electrónico o simplemente tu nombre de usuario.</li>
-    <li><strong>¿Olvidaste tu contraseña?:</strong> Pulsa en <em>"¿Olvidaste tu contraseña?"</em> y recibirás una clave temporal en tu correo para entrar y elegir una nueva.</li>
+    <li><strong>Crear Cuenta:</strong> Selecciona <em>Crear Cuenta</em>, introduce tu correo electrónico, nombre de usuario y una contraseña personal (mínimo 6 caracteres), y elige tu idioma nativo y tu primer idioma de estudio.</li>
+    <li><strong>Iniciar Sesión:</strong> Accede con tu correo electrónico y tu contraseña. Puedes marcar <em>Recordar</em> para guardar tu correo (tu contraseña nunca se guarda en texto plano en el dispositivo).</li>
+    <li><strong>Recuperar contraseña:</strong> Pulsa en <em>"¿Olvidaste tu contraseña?"</em> e introduce tu correo para recibir instrucciones seguras de restablecimiento.</li>
   </ul>
 
-  <h2>Estudiar varios idiomas a la vez</h2>
-  <p>En la parte superior derecha verás la <strong>bandera del idioma</strong> que estás estudiando ahora mismo y un botón con el símbolo <strong><code>+</code></strong>:</p>
+  <h2>Estudiar hasta 10 idiomas independientes</h2>
+  <p>En la parte superior derecha verás la <strong>bandera del idioma</strong> activo y un botón <strong><code>+</code></strong>:</p>
   <ul>
-    <li>Si pulsas el botón <strong><code>+</code></strong>, puedes añadir otro idioma (Inglés, Francés, Alemán, Italiano, Portugués, Ruso, Chino, Japonés, Árabe o Español).</li>
-    <li>Cada idioma tiene su propia pizarra independiente: tus palabras de francés nunca se mezclarán con tus palabras de inglés. Puedes cambiar de un idioma a otro tocando la bandera superior.</li>
+    <li>Pulsa <strong><code>+</code></strong> para añadir otro idioma (Inglés, Francés, Alemán, Italiano, Portugués, Ruso, Chino, Japonés, Árabe o Español).</li>
+    <li>Cada idioma tiene su propio tablero aislado: tus palabras, categorías y estadísticas no se mezclan entre idiomas. Pulsa la bandera superior para alternar entre ellos.</li>
   </ul>
 
-  <h2>Modo Oscuro, Modo Claro y Foto de Perfil</h2>
+  <h2>Menú del Avatar, Modo Oscuro/Claro y Perfil</h2>
   <ul>
-    <li><strong>Sol / Luna (☀️ / 🌙):</strong> Pulsa el icono del sol o la luna arriba a la derecha para cambiar entre el fondo oscuro (ideal para descansar la vista) y el fondo claro.</li>
-    <li><strong>Tu Foto y Nombre:</strong> Toca tu círculo de perfil arriba a la derecha y elige <em>"Editar perfil"</em> para subir una foto desde tu galería o cambiar tu nombre.</li>
+    <li><strong>Menú de Usuario:</strong> Pulsa sobre tu avatar en la esquina superior derecha para acceder a <em>Editar perfil</em> (cambiar nombre, foto o contraseña), <em>Ajustes de pronunciación</em>, <em>Mi progreso léxico</em>, <em>Cambiar tema</em>, <em>Darme de baja</em> o <em>Cerrar sesión</em>. Puedes cerrarlo en cualquier momento pinchando fuera del menú o pulsando <code>Escape</code>.</li>
+    <li><strong>Sol / Luna (☀️ / 🌙):</strong> Cambia al instante entre modo oscuro (ideal para descansar la vista) y modo claro.</li>
   </ul>
 
   <div class="page-break"></div>
@@ -591,91 +591,86 @@ const htmlContent = `<!DOCTYPE html>
     <span class="app-badge">Vocabulario y Categorías</span>
   </div>
 
-  <h1><span class="sec-number">4</span> Cómo guardar palabras nuevas</h1>
-  <p>En la pantalla principal (<strong>Vocabulario</strong>) verás todas tus palabras ordenadas con su traducción, cómo se pronuncian y su nivel (desde A1 para principiantes hasta C2 para nivel muy avanzado).</p>
+  <h1><span class="sec-number">4</span> Cómo añadir palabras y generar oraciones</h1>
+  <p>En <strong>Vocabulario / Biblioteca</strong> verás todas tus palabras con su nivel MCER (<strong>A1–C2</strong>), categoría gramatical, transcripción IPA, guía de pronunciación, traducción, frase de ejemplo bilingüe y botón de audio <strong>🔊</strong>.</p>
 
   <div class="step-item">
     <div class="step-number">1</div>
     <div>
-      <div class="step-title">Pulsa en "+ Nueva Palabra"</div>
-      <div class="step-desc">Se abrirá la ventana para registrar una palabra nueva.</div>
+      <div class="step-title">Pulsa en "+ Añadir Palabra"</div>
+      <div class="step-desc">Se abrirá la ventana inteligente para registrar una nueva entrada en el idioma activo.</div>
     </div>
   </div>
 
   <div class="step-item">
     <div class="step-number">2</div>
     <div>
-      <div class="step-title">Escribe en el idioma que quieras</div>
-      <div class="step-desc">Puedes elegir si prefieres escribir la palabra en el idioma que estudias (por ejemplo, <em>Inglés</em>) o escribirla en <em>Español</em> para que la app te diga cómo es en inglés.</div>
+      <div class="step-title">Escribe en el idioma que prefieras</div>
+      <div class="step-desc">Puedes escribir primero en el idioma que estás aprendiendo (ej. <em>Inglés</em>) o en tu idioma nativo (ej. <em>Español</em>) cambiando el selector de dirección.</div>
     </div>
   </div>
 
   <div class="step-item">
     <div class="step-number">3</div>
     <div>
-      <div class="step-title">Rellenado automático</div>
-      <div class="step-desc">Al escribir la palabra (o pulsar el botón <strong>✨ IA</strong>), la aplicación completa automáticamente su traducción, una frase de ejemplo con su traducción, el tipo de palabra (sustantivo, verbo, adjetivo...) y su guía de pronunciación. Puedes tocar <strong>"Escuchar" 🔊</strong> para oír cómo suena antes de guardarla.</div>
+      <div class="step-title">Autocompletado, alternativas y frases reales</div>
+      <div class="step-desc">La app completa traducción principal, <strong>traducciones alternativas</strong> seleccionables, tipo de palabra, nivel MCER, guía fonética y <strong>frases cotidianas bilingües precisas</strong> (mediante IA en la nube, corpus humano Tatoeba y diccionarios). Pulsa <strong>Generar frase</strong> para pedir un ejemplo nuevo o el botón de traducción para traducir tu propia frase personalizada.</div>
     </div>
   </div>
 
   <div class="step-item">
     <div class="step-number">4</div>
     <div>
-      <div class="step-title">Guarda cómodamente</div>
-      <div class="step-desc">Pulsa el botón <strong>"Guardar"</strong> (disponible tanto en la esquina superior derecha de la ventana como en el botón grande inferior) y la palabra quedará añadida a tu lista.</div>
+      <div class="step-title">Guarda sin duplicados</div>
+      <div class="step-desc">Asigna categorías/subcategorías si lo deseas y pulsa <strong>Guardar</strong>. PronounceIt detecta y evita automáticamente palabras duplicadas.</div>
     </div>
   </div>
 
-  <h1><span class="sec-number">5</span> Cómo organizar, editar y eliminar Categorías y Subcategorías</h1>
-  <p>Para no tener todas las palabras revueltas, puedes agruparlas en <strong>Categorías principales</strong> (por ejemplo: <em>Trabajo, Viajes, Comida</em>) y dentro de ellas crear <strong>Subcategorías</strong> más concretas (por ejemplo, dentro de <em>Viajes</em>: <em>Aeropuerto, Hotel, Restaurante</em>).</p>
+  <h1><span class="sec-number">5</span> Categorías, Subcategorías y Filtros</h1>
+  <p>Organiza tu léxico en <strong>Categorías principales</strong> (ej. <em>Lecturas, Viajes, Trabajo</em>) y <strong>Subcategorías</strong> específicas (ej. <em>The Little Prince, Aeropuerto, Reuniones</em>) desde el panel lateral:</p>
 
   <div class="grid-3">
     <div class="feature-card">
       <div class="feature-card-header">➕ Crear</div>
-      <p>Pulsa el botón <strong>"+ Categoría"</strong> (o <strong>"+ Subcategoría"</strong> cuando tengas una categoría seleccionada) para crear un nuevo tema en segundos.</p>
+      <p>Pulsa <strong>"+ Nueva Categoría"</strong> o el botón <strong><code>+</code></strong> dentro de una categoría para añadir subtemas en segundos.</p>
     </div>
     <div class="feature-card">
       <div class="feature-card-header">✏️ Editar</div>
-      <p>Toca el icono del <strong>lápiz (✏️)</strong> que aparece sobre cualquier categoría o subcategoría para cambiarle el nombre o añadirle y quitarle subcategorías.</p>
+      <p>Toca el icono del <strong>lápiz (✏️)</strong> sobre cualquier categoría o subcategoría para renombrarla o reorganizarla.</p>
     </div>
     <div class="feature-card">
       <div class="feature-card-header">🗑️ Eliminar</div>
-      <p>Toca el icono de la <strong>papelera (🗑️)</strong> en la propia etiqueta de la categoría o subcategoría (o dentro del selector al crear una palabra) para borrarla cuando ya no la necesites.</p>
+      <p>Toca la <strong>papelera (🗑️)</strong> para eliminar cualquier categoría o subcategoría cuando ya no la necesites.</p>
     </div>
   </div>
 
   <div class="callout">
     <div>💡</div>
     <div>
-      <strong>Filtros rápidos para encontrar cualquier palabra al instante</strong>
-      Además de tus categorías, puedes filtrar tu lista por <strong>Todas</strong>, <strong>Favoritas ⭐</strong> (las que marques con una estrella), <strong>Por repasar</strong>, por <strong>Nivel (A1 a C2)</strong> o usar la barra de búsqueda para encontrar cualquier palabra en un segundo.
+      <strong>Filtros rápidos y búsqueda instantánea</strong>
+      Filtra tu biblioteca por <strong>Todas las palabras</strong>, <strong>Favoritas ⭐</strong>, <strong>Por repasar hoy</strong>, por <strong>Nivel MCER (A1–C2)</strong> o utiliza el buscador para encontrar cualquier palabra, traducción o ejemplo al instante.
     </div>
   </div>
 
   <div class="page-break"></div>
 
-  <!-- PÁGINA 5: CONTADOR DE RACHAS, FLASHCARDS Y TESTS -->
+  <!-- PÁGINA 5: NOTION, FLASHCARDS Y TESTS -->
   <div class="doc-running-header">
     <span>PronounceIt &bull; Manual de Usuario</span>
-    <span class="app-badge">Rachas, Flashcards y Tests</span>
+    <span class="app-badge">Notion, Flashcards y Tests</span>
   </div>
 
-  <h1><span class="sec-number">6</span> Cómo funciona el Contador de Rachas (🔥)</h1>
-  <p>El secreto para dominar un idioma es aprender un poquito cada día. Por eso, en la barra superior de la aplicación verás siempre el icono de la <strong>llama (🔥) con un número</strong>:</p>
+  <h1><span class="sec-number">6</span> Sincronización bidireccional con Notion</h1>
+  <p>En <strong>Configuración &rarr; Notion</strong> puedes conectar tu propia base de datos de Notion para mantener tu vocabulario y temarios sincronizados automáticamente en ambos sentidos:</p>
 
   <ul>
-    <li><strong>¿Cómo sube tu racha?:</strong> Cada día que agregues al menos <strong>1 palabra nueva</strong> a tu vocabulario, sumarás un día a tu racha y la llama se encenderá en color naranja.</li>
-    <li><strong>¿Qué pasa si tocas la llama?:</strong> Se abrirá una ventana especial donde podrás ver:
-      <ul>
-        <li>Cuántos <strong>días seguidos</strong> llevas en racha y cuántas palabras has agregado hoy.</li>
-        <li>Un <strong>calendario de los últimos 7 días (L M X J V S D)</strong> que marca con una llama cada día que cumpliste y cuántas palabras añadiste ese día.</li>
-        <li>Tu <strong>Mejor racha histórica</strong> y el total de días que has estudiado.</li>
-      </ul>
-    </li>
+    <li><strong>Conexión sencilla:</strong> Crea una integración interna en <em>notion.so/my-integrations</em>, comparte tu base de datos con ella y pega el <strong>enlace/ID de la base de datos</strong> y tu <strong>Token</strong> en PronounceIt.</li>
+    <li><strong>Esquema y pestañas automáticos:</strong> PronounceIt verifica las columnas necesarias (<em>Pronunciación, Español, Ejemplo, Estado, Categoría, Sub categoría, Nivel</em>), crea las opciones de tus categorías/subcategorías y alinea las vistas de galería sin duplicar registros.</li>
+    <li><strong>Sincronización en segundo plano y por lotes:</strong> Cada nueva palabra o categoría se sincroniza automáticamente, y puedes lanzar una sincronización completa por lotes en cualquier momento.</li>
   </ul>
 
   <h1><span class="sec-number">7</span> Practicar con Tarjetas (Flashcards)</h1>
-  <p>En la pestaña <strong>Flashcards</strong> puedes repasar tus palabras como si fueran tarjetas de cartulina:</p>
+  <p>En la pestaña <strong>Práctica con Flashcards</strong> repasas tu vocabulario mediante tarjetas interactivas de dos caras:</p>
 
   <div class="example-box">
     <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -686,89 +681,88 @@ const htmlContent = `<!DOCTYPE html>
       <span style="background:#e62e4c; color:#fff; padding:4px 10px; border-radius:99px; font-size:8.5pt; font-weight:700;">🔊 Escuchar</span>
     </div>
     <p style="margin-top:8px; margin-bottom:0; font-size:9pt; color:#94a3b8;">
-      👉 <strong>Cara delantera:</strong> Ves la palabra, cómo se pronuncia y escuchas su sonido.<br>
-      👉 <strong>Al tocar la tarjeta se gira:</strong> Te descubre su significado en español (<em>"Gran avance / logro"</em>) y su frase de ejemplo.
+      👉 <strong>Cara delantera:</strong> Ves la palabra, su transcripción IPA, guía de pronunciación y botón de audio.<br>
+      👉 <strong>Al tocar la tarjeta se gira:</strong> Revela su significado (<em>"Gran avance / logro"</em>) y su frase de ejemplo bilingüe.
     </p>
   </div>
 
-  <p>Debajo de cada tarjeta tienes botones para indicar si <strong>necesitas repasarla más</strong> o si <strong>ya la dominas</strong>, además de poder mezclarlas al azar o elegir practicar solo una categoría o nivel concreto.</p>
+  <p>Debajo de cada tarjeta puedes marcar si está <strong>En repaso</strong> o <strong>Dominada</strong>, activar el orden aleatorio (<em>Mezclar</em>) y filtrar por categoría, subcategoría o nivel MCER.</p>
 
-  <h1><span class="sec-number">8</span> Ponerte a prueba con los Exámenes (Tests)</h1>
-  <p>En la pestaña <strong>Test</strong> puedes comprobar cuánto has aprendido con 4 tipos de exámenes rápidos:</p>
+  <h1><span class="sec-number">8</span> Exámenes Dinámicos (Tests) y Verbos Irregulares</h1>
+  <p>En la pestaña <strong>Test</strong> los exámenes escalan dinámicamente al <strong>total real de palabras</strong> que coincidan con tu filtro (sin tope de 10 preguntas):</p>
 
   <table>
     <thead>
       <tr>
-        <th style="width:32%;">Tipo de Examen</th>
+        <th style="width:32%;">Modo de Examen</th>
         <th style="width:68%;">¿En qué consiste?</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>1. Test de Vocabulario</strong></td>
-        <td>Preguntas tipo test sobre las palabras de tu lista. Puedes hacerlo de todas tus palabras o elegir un nivel concreto (A1, A2, B1, B2, C1 o C2).</td>
+        <td>Evalúa toda tu biblioteca o un nivel MCER específico (A1, A2, B1, B2, C1 o C2).</td>
       </tr>
       <tr>
         <td><strong>2. Test por Categoría o Subcategoría</strong></td>
-        <td>Ideal si quieres examinarte únicamente de un tema específico (por ejemplo, repasar solo las palabras de tu categoría <em>Trabajo</em> o de la subcategoría <em>Reuniones</em>).</td>
+        <td>Repasa únicamente las palabras de un tema concreto (por ejemplo, <em>Lecturas &rarr; The Little Prince</em>).</td>
       </tr>
       <tr>
         <td><strong>3. Test por Tipo de Palabra</strong></td>
-        <td>Para practicar únicamente verbos, adjetivos, sustantivos, adverbios o expresiones (<em>Phrasal Verbs</em>).</td>
+        <td>Examina solo verbos, sustantivos, adjetivos, adverbios u otras categorías gramaticales.</td>
       </tr>
       <tr>
         <td><strong>4. Verbos Irregulares</strong></td>
-        <td>Un entrenador especial donde completas las formas de pasado y participio de los verbos irregulares más importantes del inglés.</td>
+        <td>Entrenador dedicado para completar pasado simple y participio de los verbos irregulares del inglés, con fonética y audio.</td>
       </tr>
     </tbody>
   </table>
 
-  <p>Al terminar cualquier examen, la app te dará tu <strong>nota sobre 10</strong>, te mostrará qué preguntas acertaste o fallaste y guardará la nota en tu historial.</p>
+  <p>Al terminar cualquier examen verás tu <strong>recuento exacto de aciertos/total</strong>, tu calificación y la revisión pregunta por pregunta, quedando guardado en tu historial.</p>
 
   <div class="page-break"></div>
 
-  <!-- PÁGINA 6: ESTADÍSTICAS, AULAS DE VOZ Y CONFIGURACIÓN -->
+  <!-- PÁGINA 6: ESTADÍSTICAS, AULAS DE VOZ, CSV Y CONFIGURACIÓN -->
   <div class="doc-running-header">
     <span>PronounceIt &bull; Manual de Usuario</span>
     <span class="app-badge">Estadísticas, Comunidad y Ajustes</span>
   </div>
 
   <h1><span class="sec-number">9</span> Consultar tus Estadísticas y Progreso</h1>
-  <p>En la pestaña <strong>Estadísticas</strong> tienes un resumen muy visual de todo tu avance:</p>
+  <p>En la pestaña <strong>Estadísticas</strong> tienes una panorámica clara de tu avance en el idioma activo:</p>
   <ul>
-    <li><strong>Panel de Racha Diaria:</strong> Tus días seguidos agregando palabras, tu récord de días y el calendario de la última semana.</li>
-    <li><strong>Resumen de Palabras:</strong> Cuántas palabras tienes en total, cuántas has marcado ya como <em>Dominadas</em>, cuántas tienes <em>En repaso</em> y tu porcentaje global de dominio.</li>
-    <li><strong>Gráfico por Niveles (A1 a C2):</strong> Barras de progreso que te muestran de qué niveles tienes más vocabulario.</li>
-    <li><strong>Historial de Exámenes:</strong> Lista con las notas y fechas de todos los tests que has completado.</li>
+    <li><strong>Tarjetas de Progreso:</strong> Total de palabras registradas, cuántas has marcado como <em>Dominadas</em>, cuántas están <em>En repaso</em> y tu <strong>% global de dominio</strong>.</li>
+    <li><strong>Distribución por Nivel MCER:</strong> Barras comparativas por niveles (A1 a C1/C2) para ver dónde se concentra tu vocabulario.</li>
+    <li><strong>Historial de Evaluaciones:</strong> Registro cronológico de tus exámenes con el título, fecha, aciertos reales sobre el total de preguntas y calificación.</li>
   </ul>
 
-  <h1><span class="sec-number">10</span> Aulas de Voz 24/7 y Ajustes de la App</h1>
-  <p>En la pestaña <strong>Configuración</strong> puedes personalizar la app a tu gusto y conectar con la comunidad:</p>
+  <h1><span class="sec-number">10</span> Aulas de Voz, Copias CSV, Modo Offline y Ajustes</h1>
+  <p>En la pestaña <strong>Configuración</strong> y en los controles de biblioteca dispones de herramientas adicionales para tu estudio diario:</p>
 
   <div class="grid-2">
     <div class="feature-card">
-      <div class="feature-card-header">🎙️ Aulas de Voz 24/7 en Discord</div>
-      <p>¿Quieres practicar hablando con otras personas? Elige el idioma que estás estudiando y pulsa <strong>"Crear Sala y Entrar"</strong>. Se abrirá una sala de voz en directo para conversar, practicar pronunciación y resolver dudas con otros estudiantes.</p>
+      <div class="feature-card-header">🎙️ Aulas de Voz en Discord (1 hora)</div>
+      <p>Elige el idioma que estás practicando y pulsa <strong>"Crear Sala y Entrar"</strong>. Se abre una sala de voz temporal (se elimina automáticamente tras 1 hora) para conversar y practicar pronunciación con otros estudiantes.</p>
     </div>
     <div class="feature-card">
       <div class="feature-card-header">🗣️ Velocidad y Tono de la Voz</div>
-      <p>Si sientes que la voz habla demasiado rápido o demasiado lento al pronunciar las palabras, puedes elegir entre velocidad <strong>Lenta, Normal o Rápida</strong> y probar cómo suena al momento.</p>
+      <p>Ajusta la velocidad de pronunciación (<strong>Lenta, Normal o Rápida</strong>) y el tono del sintetizador de voz, con botón de prueba inmediata.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-card-header">📊 Guardar tus palabras en Excel (.CSV)</div>
-      <p>En el apartado <em>Copia de Seguridad y Datos</em> puedes descargar todas tus palabras en un archivo compatible con Excel para tenerlas guardadas o imprimirlas, así como importar listas de palabras fácilmente.</p>
+      <div class="feature-card-header">📊 Exportar e Importar en Excel (.CSV)</div>
+      <p>Descarga todo tu vocabulario en formato <code>.csv</code> compatible con Excel para copias de seguridad o impresión, e importa listas externas sin duplicar términos existentes.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-card-header">📬 Soporte y Contacto Directo</div>
-      <p>Desde la misma pantalla de Configuración tienes botones directos para escribir por correo si tienes cualquier duda o sugerencia, conectar por LinkedIn o apoyar el proyecto.</p>
+      <div class="feature-card-header">📡 Modo sin conexión (Offline)</div>
+      <p>Si pierdes la conexión a internet verás el indicador <strong>Offline</strong> en la barra superior: puedes seguir consultando palabras, practicando Flashcards y haciendo tests con guardado local automático.</p>
     </div>
   </div>
 
   <div class="callout callout-amber" style="margin-top:18px;">
     <div>🌟</div>
     <div>
-      <strong>Consejo para avanzar más rápido</strong>
-      Dedica solo 5 minutos al día: añade <strong>2 o 3 palabras nuevas</strong> para mantener tu racha (🔥) encendida, escúchalas un par de veces con el altavoz (🔊) fijándote en la guía de pronunciación y haz una partida rápida de <em>Flashcards</em> o <em>Test</em> antes de cerrar la app.
+      <strong>Rutina recomendada para avanzar más rápido</strong>
+      Dedica 5–10 minutos al día: añade <strong>2 o 3 palabras nuevas</strong> con sus frases de ejemplo, escúchalas varias veces con el altavoz (🔊) fijándote en la guía fonética y completa una sesión rápida de <em>Flashcards</em> o un <em>Test</em> de tu categoría actual.
     </div>
   </div>
 
@@ -776,7 +770,7 @@ const htmlContent = `<!DOCTYPE html>
     <h3 style="color:#ffffff; margin-bottom:6px; font-size:12pt;">🎉 ¡Disfruta aprendiendo con PronounceIt!</h3>
     <p style="font-size:9.5pt; color:#cbd5e1; margin-bottom:8px; text-align:center;">Tu compañero diario para hablar con seguridad, ampliar tu vocabulario y perfeccionar tu pronunciación.</p>
     <div style="font-size:9pt; color:#ff4d6d; font-weight:800;">
-      PronounceIt v1.7.2 &bull; Manual Oficial de Usuario
+      PronounceIt v1.7.4 &bull; Manual Oficial de Usuario
     </div>
   </div>
 
@@ -788,7 +782,7 @@ const htmlPath = path.join(rootDir, 'manual_usuario.html');
 fs.writeFileSync(htmlPath, htmlContent, 'utf8');
 console.log('HTML manual generated at:', htmlPath);
 
-const pdfPath = path.join(rootDir, 'Guia_de_Usuario_PronounceIt_v1.7.2.pdf');
+const pdfPath = path.join(rootDir, 'Guia_de_Usuario_PronounceIt_v1.7.4.pdf');
 const fallbackPdfPath = path.join(rootDir, 'Manual_de_Usuario_PronounceIt.pdf');
 const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const args = [

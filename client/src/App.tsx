@@ -736,7 +736,7 @@ function MainApp() {
             {/* Left: Copyright */}
             <View style={styles.footerLeft}>
               <Text style={[styles.footerCopyright, !isDark && styles.footerTextBlack]}>
-                © PronounceIt v1.7.3 | Desarrollado con ❤️{' '}
+                © PronounceIt v1.7.4 | Desarrollado con ❤️{' '}
                 <Text
                   style={[styles.footerAuthorLink, !isDark && styles.footerAuthorLinkLight]}
                   onPress={() => Linking.openURL('https://www.linkedin.com/in/oscarmangutduran/')}
@@ -770,7 +770,7 @@ function MainApp() {
             <View style={styles.footerRight}>
               <TouchableOpacity
                 style={[styles.footerMobileBtn, !isDark && styles.footerMobileBtnLight]}
-                onPress={() => Linking.openURL('https://github.com/oscarmangutduran/PronounceIt/releases/download/v1.7.3/PronounceIt-v1.7.3.apk')}
+                onPress={() => Linking.openURL('https://github.com/oscarmangutduran/PronounceIt/releases/download/v1.7.4/PronounceIt-v1.7.4.apk')}
                 activeOpacity={0.8}
               >
                 <AndroidLogo size={16} color="#3DDC84" />
@@ -1043,24 +1043,23 @@ const styles = StyleSheet.create({
   },
   workspaceDesktop: {
     width: '100%',
-    maxWidth: 1560,
-    alignSelf: 'center',
-    paddingHorizontal: 24,
-    paddingTop: 20,
-    paddingBottom: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
     flex: 1,
   },
   workspaceMobile: {
     flex: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
     paddingTop: 12,
-    paddingBottom: 20,
+    paddingBottom: 16,
     width: '100%',
   },
   vocabularyRowDesktop: {
     flexDirection: 'row',
-    gap: 20,
-    alignItems: 'flex-start',
+    gap: 16,
+    alignItems: 'stretch',
+    width: '100%',
     flex: 1,
   },
   vocabularyColumnMobile: {

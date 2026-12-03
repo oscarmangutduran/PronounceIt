@@ -48,7 +48,7 @@ export async function getCurrentAppVersion(): Promise<string> {
     } catch {}
   }
 
-  return '1.7.3';
+  return '1.7.4';
 }
 
 export interface CheckAndUpdateResult {

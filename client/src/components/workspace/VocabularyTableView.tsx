@@ -1130,7 +1130,10 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: 16,
+    width: '100%',
+    minWidth: 0,
+    alignSelf: 'stretch',
+    gap: 14,
   },
   headerRow: {
     flexDirection: 'row',
@@ -1614,6 +1617,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 20,
     elevation: 4,
+    width: '100%',
+    alignSelf: 'stretch',
     flex: 1,
     minHeight: 400,
     justifyContent: 'space-between',
@@ -1621,6 +1626,7 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    width: '100%',
     paddingHorizontal: 20,
     paddingVertical: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.02)',
@@ -1635,10 +1641,12 @@ const styles = StyleSheet.create({
   },
   tableBody: {
     flex: 1,
+    width: '100%',
   },
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    width: '100%',
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderBottomWidth: 1,

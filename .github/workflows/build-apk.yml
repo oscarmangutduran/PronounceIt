@@ -54,23 +54,24 @@ jobs:
             APK_FILE=$(find client/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           fi
           echo "Found APK: $APK_FILE"
-          cp "$APK_FILE" release-apks/PronounceIt-v1.7.3.apk
+          cp "$APK_FILE" release-apks/PronounceIt-v1.7.4.apk
           cp "$APK_FILE" release-apks/PronounceIt.apk
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.3
-          name: PronounceIt v1.7.3 - Android Release
+          tag_name: v1.7.4
+          name: PronounceIt v1.7.4 - Android Release
           overwrite_files: true
           body: |
-            ## PronounceIt v1.7.3
+            ## PronounceIt v1.7.4
 
-            - Integración completa y bidireccional con Notion: sincronización por lotes sin timeouts, creación automática de opciones de Categoría y Sub categoría, y creación/alineación automática de pestañas de Galería con el diseño de tarjetas.
-            - Regla estricta antiduplicados en toda la app, backend y Notion: no duplica palabras, categorías, subcategorías ni vistas, y limpia automáticamente duplicados existentes.
-            - Sincronización automática en segundo plano al crear categorías o subcategorías en la app.
+            - Blindaje de seguridad completo: Firebase Auth real, Cloud Functions v2 con Secret Manager, App Check, Firestore Rules y protección JWT/CORS en Express.
+            - Generación y traducción precisa de oraciones de ejemplo (IA, corpus bilingüe Tatoeba y diccionarios).
+            - Cierre automático del menú desplegable del avatar al pinchar fuera en Web y móvil.
+            - Eliminación del módulo de rachas e informe mensual automático en PDF (altas y bajas) cada día 1 de mes.
           files: |
-            release-apks/PronounceIt-v1.7.3.apk
+            release-apks/PronounceIt-v1.7.4.apk
             release-apks/PronounceIt.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
