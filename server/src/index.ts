@@ -7,6 +7,7 @@ import testsRoutes from './routes/tests.js';
 import discordRoutes from './routes/discord.js';
 import updatesRoutes from './routes/updates.js';
 import notionRoutes from './routes/notion.js';
+import otaRoutes from './routes/ota.js';
 import { initDb } from './db.js';
 import { createDiscordBot } from './discordBot.js';
 import { checkAndNotifyVersionUpdate } from './services/updateNotifierService.js';
@@ -71,6 +72,7 @@ app.use('/api/tests', testsRoutes);
 app.use('/api/discord', discordRoutes);
 app.use('/api/updates', updatesRoutes);
 app.use('/api/notion', notionRoutes);
+app.use('/api/ota', otaRoutes);
 
 // 404 Handler
 app.use((_req: Request, res: Response) => {

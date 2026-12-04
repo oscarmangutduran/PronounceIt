@@ -3,6 +3,13 @@
     "name": "PronounceIt",
     "slug": "pronounceit",
     "version": "1.7.4",
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "enabled": true,
+      "url": "https://pronounceit-sand.vercel.app/api/ota/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 3000
+    },
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

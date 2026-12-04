@@ -31,6 +31,7 @@ import { vocabService } from './lib/vocabularyStore';
 import { testHistoryService } from './lib/testHistoryStore';
 import { appStorage } from './lib/storage';
 import { networkService } from './lib/networkService';
+import { initOtaAutoUpdater } from './lib/otaUpdateService';
 import { THEME } from './theme';
 import { PronounceItLogo } from './components/common/PronounceItLogo';
 import { PayPalLogo } from './components/common/PayPalLogo';
@@ -469,11 +470,14 @@ function MainApp() {
       }
     });
 
+    const unsubOta = initOtaAutoUpdater();
+
     return () => {
       isMounted = false;
       unsubVocab();
       unsubAuth();
       unsubNet();
+      unsubOta();
     };
   }, []);
 
