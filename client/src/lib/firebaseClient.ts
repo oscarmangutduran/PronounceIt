@@ -8,6 +8,8 @@ import {
   onAuthStateChanged,
   updateProfile as fbUpdateProfile,
   updatePassword as fbUpdatePassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   deleteUser,
   User,
@@ -167,37 +169,40 @@ class FirebaseService {
 
   public getConfig(): FirebaseConfig {
     const stored = this.getStoredConfig();
+    // Nota de seguridad (Firebase Client SDK): estos identificadores son públicos por diseño
+    // (la seguridad recae en Firebase Auth, Firestore Security Rules y App Check, nunca en ocultarlos).
+    // Las variables EXPO_PUBLIC_FIREBASE_* / VITE_FIREBASE_* tienen prioridad si están definidas.
     return {
       apiKey:
         stored?.apiKey ||
         process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
         process.env.VITE_FIREBASE_API_KEY ||
-        '',
+        'AIzaSyAfb-y-x0a2q8kRN5FJ9-PvsjKUjeuE208',
       authDomain:
         stored?.authDomain ||
         process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
         process.env.VITE_FIREBASE_AUTH_DOMAIN ||
-        '',
+        'pronounceit-56fe6.firebaseapp.com',
       projectId:
         stored?.projectId ||
         process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ||
         process.env.VITE_FIREBASE_PROJECT_ID ||
-        '',
+        'pronounceit-56fe6',
       storageBucket:
         stored?.storageBucket ||
         process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ||
         process.env.VITE_FIREBASE_STORAGE_BUCKET ||
-        '',
+        'pronounceit-56fe6.firebasestorage.app',
       messagingSenderId:
         stored?.messagingSenderId ||
         process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
         process.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
-        '',
+        '535336392107',
       appId:
         stored?.appId ||
         process.env.EXPO_PUBLIC_FIREBASE_APP_ID ||
         process.env.VITE_FIREBASE_APP_ID ||
-        '',
+        '1:535336392107:web:1a1a0e6ab9244e362f2eee',
       isConnected: this.isConnected,
     };
   }
@@ -317,6 +322,7 @@ class FirebaseService {
       const currentUsername = this.currentUser?.username;
 
       this.currentUser = {
+        ...this.currentUser,
         id: user.uid,
         email: user.email || this.currentUser?.email || 'usuario@firebase.com',
         full_name: (currentFullName && currentFullName !== 'Usuario PronounceIt')
@@ -645,6 +651,189 @@ class FirebaseService {
       console.warn('[FirebaseClient] Error consultando backendApi.login:', err);
     }
 
+    // 3. Migración segura de cuentas previas (Firestore legacy -> Firebase Auth)
+    // Solo permite acceso con coincidencia exacta de contraseña (sin atajos ni contraseñas maestras).
+    if (this.db) {
+      try {
+        const normInput = input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        let legacyAccount: StoredAccount | null = null;
+
+        const directSnap = await getDoc(doc(this.db, 'accounts', input));
+        if (directSnap.exists()) {
+          legacyAccount = directSnap.data() as StoredAccount;
+        } else if (normInput !== input) {
+          const normSnap = await getDoc(doc(this.db, 'accounts', normInput));
+          if (normSnap.exists()) {
+            legacyAccount = normSnap.data() as StoredAccount;
+          }
+        }
+
+        if (!legacyAccount) {
+          const emailDocs = await getDocs(
+            query(collection(this.db, 'accounts'), where('email', '==', input))
+          );
+          if (!emailDocs.empty) {
+            legacyAccount = emailDocs.docs[0].data() as StoredAccount;
+          }
+        }
+
+        if (!legacyAccount) {
+          const userDocs = await getDocs(
+            query(collection(this.db, 'accounts'), where('username', '==', rawInput))
+          );
+          if (!userDocs.empty) {
+            legacyAccount = userDocs.docs[0].data() as StoredAccount;
+          }
+        }
+
+        if (legacyAccount && legacyAccount.email) {
+          const legacyEmail = legacyAccount.email.trim().toLowerCase();
+
+          // 3a. Si el usuario inició sesión por nombre de usuario pero ya existe en Firebase Auth
+          if (this.auth && !input.includes('@') && legacyEmail.includes('@')) {
+            try {
+              const fbCred = await signInWithEmailAndPassword(this.auth, legacyEmail, cleanPass);
+              const fbUser = fbCred.user;
+              const uSnap = await getDoc(doc(this.db, 'users', fbUser.uid)).catch(() => null);
+              const docData = uSnap?.exists() ? uSnap.data() || {} : {};
+              const resolvedUsername =
+                docData.username || legacyAccount.username || fbUser.displayName || legacyEmail.split('@')[0];
+
+              const profile: UserProfile = {
+                id: fbUser.uid,
+                email: fbUser.email || legacyEmail,
+                full_name: docData.full_name || legacyAccount.fullName || resolvedUsername,
+                username: resolvedUsername,
+                must_change_password: Boolean(docData.must_change_password),
+                avatar_url:
+                  docData.avatar_url ||
+                  legacyAccount.avatarUrl ||
+                  this.getSavedAvatar(fbUser.uid, resolvedUsername, legacyEmail),
+                role: docData.role || 'user',
+                created_at: docData.created_at || legacyAccount.createdAt || new Date().toISOString(),
+                native_language: docData.native_language || legacyAccount.nativeLanguage || 'es',
+                target_language: docData.target_language || legacyAccount.targetLanguage || 'en',
+                learning_languages: docData.learning_languages ||
+                  legacyAccount.learningLanguages || [docData.target_language || 'en'],
+              };
+
+              this.currentUser = profile;
+              this.persistCurrentUser();
+              this.notify();
+              backendApi.login(legacyEmail, cleanPass).catch(() => {});
+
+              return {
+                success: true,
+                mustChangePassword: Boolean(profile.must_change_password),
+                user: profile,
+              };
+            } catch {
+              // Continuar a verificación legacy si aún no existía en Firebase Auth
+            }
+          }
+
+          // 3b. Verificación estricta de contraseña legacy y migración transparente a Firebase Auth
+          if (typeof legacyAccount.password === 'string' && legacyAccount.password === cleanPass) {
+            let finalUserId = legacyAccount.id || legacyEmail;
+            const resolvedUsername = legacyAccount.username || legacyEmail.split('@')[0] || 'usuario';
+            const resolvedFullName = legacyAccount.fullName || legacyAccount.full_name || resolvedUsername;
+
+            // Migrar a Firebase Auth para que futuras sesiones y correos de recuperación funcionen nativamente
+            if (this.auth && legacyEmail.includes('@') && cleanPass.length >= 6) {
+              try {
+                const createdCred = await createUserWithEmailAndPassword(this.auth, legacyEmail, cleanPass);
+                const newUid = createdCred.user.uid;
+                await fbUpdateProfile(createdCred.user, { displayName: resolvedUsername }).catch(() => {});
+
+                // Copiar palabras e historial previos al nuevo UID si el ID cambió
+                if (legacyAccount.id && legacyAccount.id !== newUid) {
+                  try {
+                    const oldWords = await getDocs(collection(this.db, 'users', legacyAccount.id, 'words'));
+                    if (!oldWords.empty) {
+                      const batch = writeBatch(this.db);
+                      oldWords.forEach((d) => {
+                        batch.set(doc(this.db!, 'users', newUid, 'words', d.id), d.data(), { merge: true });
+                      });
+                      await batch.commit();
+                    }
+                    const oldTests = await getDocs(collection(this.db, 'users', legacyAccount.id, 'test_history'));
+                    if (!oldTests.empty) {
+                      const batch = writeBatch(this.db);
+                      oldTests.forEach((d) => {
+                        batch.set(doc(this.db!, 'users', newUid, 'test_history', d.id), d.data(), { merge: true });
+                      });
+                      await batch.commit();
+                    }
+                  } catch (copyErr) {
+                    console.warn('[Migration] Aviso copiando datos legacy al nuevo UID:', copyErr);
+                  }
+                }
+
+                finalUserId = newUid;
+                await setDoc(
+                  doc(this.db, 'users', newUid),
+                  {
+                    id: newUid,
+                    email: legacyEmail,
+                    username: resolvedUsername,
+                    full_name: resolvedFullName,
+                    avatar_url: legacyAccount.avatarUrl || null,
+                    role: 'user',
+                    must_change_password: Boolean(legacyAccount.mustChangePassword || legacyAccount.must_change_password),
+                    native_language: legacyAccount.nativeLanguage || legacyAccount.native_language || 'es',
+                    target_language: legacyAccount.targetLanguage || legacyAccount.target_language || 'en',
+                    learning_languages: legacyAccount.learningLanguages ||
+                      legacyAccount.learning_languages || [legacyAccount.targetLanguage || 'en'],
+                    created_at: legacyAccount.createdAt || new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                  },
+                  { merge: true }
+                ).catch(() => {});
+              } catch (migErr: any) {
+                console.warn('[Migration] Aviso migrando cuenta a Firebase Auth:', migErr?.code || migErr?.message);
+              }
+            }
+
+            const profile: UserProfile = {
+              id: finalUserId,
+              email: legacyEmail,
+              full_name: resolvedFullName,
+              username: resolvedUsername,
+              must_change_password: Boolean(legacyAccount.mustChangePassword || legacyAccount.must_change_password),
+              avatar_url:
+                legacyAccount.avatarUrl ||
+                this.getSavedAvatar(finalUserId, resolvedUsername, legacyEmail) ||
+                this.getSavedAvatar(legacyAccount.id, resolvedUsername, legacyEmail),
+              role: 'user',
+              created_at: legacyAccount.createdAt || new Date().toISOString(),
+              native_language: legacyAccount.nativeLanguage || legacyAccount.native_language || 'es',
+              target_language: legacyAccount.targetLanguage || legacyAccount.target_language || 'en',
+              learning_languages: legacyAccount.learningLanguages ||
+                legacyAccount.learning_languages || [legacyAccount.targetLanguage || 'en'],
+            };
+
+            this.currentUser = profile;
+            this.persistCurrentUser();
+            this.notify();
+            backendApi.login(legacyEmail, cleanPass).catch(() => {});
+
+            return {
+              success: true,
+              mustChangePassword: Boolean(profile.must_change_password),
+              user: profile,
+            };
+          }
+
+          return {
+            success: false,
+            message: 'Contraseña incorrecta. Verifica tu clave o usa "¿Olvidaste tu contraseña?".',
+          };
+        }
+      } catch (legacyErr) {
+        console.warn('[FirebaseClient] Aviso verificando cuenta legacy:', legacyErr);
+      }
+    }
+
     return {
       success: false,
       message: 'Correo/usuario o contraseña incorrectos. Verifica tus datos o regístrate.',
@@ -801,7 +990,7 @@ class FirebaseService {
     _emailOrUsername: string,
     newPassword: string,
     currentPassword?: string
-  ): Promise<{ success: boolean; message?: string }> {
+  ): Promise<{ success: boolean; emailSent?: boolean; message?: string }> {
     const cleanNew = (newPassword || '').trim();
     if (cleanNew.length < 6) {
       return { success: false, message: 'La nueva contraseña debe tener al menos 6 caracteres.' };
@@ -815,6 +1004,7 @@ class FirebaseService {
     }
 
     let updated = false;
+    let emailSent = false;
 
     if (this.auth?.currentUser) {
       try {
@@ -849,6 +1039,7 @@ class FirebaseService {
         });
         if (res?.success) {
           updated = true;
+          emailSent = Boolean(res.emailSent);
         } else if (!updated && res?.error) {
           return { success: false, message: res.error };
         }
@@ -861,13 +1052,37 @@ class FirebaseService {
       return { success: false, message: 'No se pudo actualizar la contraseña.' };
     }
 
+    // Enviar correo de confirmación si aún no se envió por /api/auth/change-password
+    if (!emailSent) {
+      try {
+        const firebaseIdToken = this.auth?.currentUser
+          ? await this.auth.currentUser.getIdToken(true)
+          : undefined;
+        if (firebaseIdToken || backendApi.hasToken()) {
+          const notifyRes = await backendApi.notifyPasswordChanged({
+            firebaseIdToken,
+            username: this.currentUser?.username,
+          });
+          emailSent = Boolean(notifyRes?.emailSent);
+        }
+      } catch (e) {
+        console.warn('notifyPasswordChanged warning:', e);
+      }
+    }
+
     if (this.currentUser) {
       this.currentUser.must_change_password = false;
       this.persistCurrentUser();
       this.notify();
     }
 
-    return { success: true, message: 'Contraseña actualizada correctamente.' };
+    return {
+      success: true,
+      emailSent,
+      message: emailSent
+        ? 'Contraseña actualizada correctamente. Te hemos enviado un correo de confirmación.'
+        : 'Contraseña actualizada correctamente.',
+    };
   }
 
   public async updateUserLanguages(nativeLang: string, targetLang: string): Promise<boolean> {
@@ -1022,24 +1237,38 @@ class FirebaseService {
   ): Promise<{ success: boolean; message?: string; tempPassword?: string }> {
     const input = (emailOrUsername || '').trim().toLowerCase();
     if (!input) {
-      return { success: false, message: 'Introduce tu correo electrónico o nombre de usuario.' };
+      return { success: false, message: 'Introduce el correo electrónico asociado a tu cuenta.' };
     }
 
-    // 1. Flujo oficial seguro: enlace de restablecimiento vía Firebase Auth
+    // 1. Flujo oficial seguro: enlace de restablecimiento vía Firebase Auth (en español)
     if (this.auth && input.includes('@')) {
       try {
+        this.auth.languageCode = 'es';
         await sendPasswordResetEmail(this.auth, input);
         return {
           success: true,
           message:
-            'Si el correo está registrado, hemos enviado un enlace seguro de restablecimiento a tu bandeja de entrada.',
+            'Si el correo está registrado, hemos enviado un enlace seguro para restablecer tu contraseña. Revisa tu bandeja de entrada y la carpeta de spam.',
         };
       } catch (err: any) {
-        console.warn('[FirebaseAuth] Aviso en sendPasswordResetEmail:', err?.code || err?.message);
+        const code = String(err?.code || '');
+        if (code === 'auth/invalid-email') {
+          return {
+            success: false,
+            message: 'El formato del correo electrónico no es válido.',
+          };
+        }
+        if (code === 'auth/too-many-requests') {
+          return {
+            success: false,
+            message: 'Demasiadas solicitudes seguidas. Espera unos minutos antes de volver a intentarlo.',
+          };
+        }
+        console.warn('[FirebaseAuth] Aviso en sendPasswordResetEmail:', code || err?.message);
       }
     }
 
-    // 2. Fallback al backend Express (genera clave aleatoria y la envía únicamente por correo)
+    // 2. Fallback al backend Express (genera clave aleatoria y la envía únicamente por correo SMTP)
     try {
       const res = await backendApi.resetPassword({ emailOrUsername: input });
       if (res?.success) {
@@ -1047,10 +1276,21 @@ class FirebaseService {
           success: true,
           message:
             res.message ||
-            'Si existe una cuenta asociada, hemos enviado instrucciones de restablecimiento a tu correo.',
+            'Si existe una cuenta asociada, hemos enviado instrucciones de restablecimiento a tu correo electrónico.',
         };
       }
-    } catch {}
+      if (res?.error) {
+        return { success: false, message: res.error };
+      }
+    } catch (err) {
+      console.warn('[FirebaseClient] Error en backendApi.resetPassword:', err);
+      if (!this.auth) {
+        return {
+          success: false,
+          message: 'No se pudo conectar con el servidor para enviar el correo de recuperación. Verifica tu conexión.',
+        };
+      }
+    }
 
     return {
       success: true,
@@ -1160,8 +1400,9 @@ class FirebaseService {
     username?: string;
     email?: string;
     avatarUrl?: string;
+    currentPassword?: string;
     newPassword?: string;
-  }): Promise<{ success: boolean; message?: string; user?: UserProfile }> {
+  }): Promise<{ success: boolean; emailSent?: boolean; message?: string; user?: UserProfile }> {
     if (!this.currentUser) {
       return { success: false, message: 'No hay ninguna sesión activa.' };
     }
@@ -1169,14 +1410,104 @@ class FirebaseService {
     const cleanFullName = (updates.fullName || '').trim();
     const cleanUsername = (updates.username || '').trim();
     const cleanEmail = (updates.email || '').trim().toLowerCase();
+    const cleanCurrentPassword = (updates.currentPassword || '').trim();
+    const cleanNewPassword = (updates.newPassword || '').trim();
 
-    if (updates.newPassword && updates.newPassword.trim().length < 6) {
+    if (cleanNewPassword && cleanNewPassword.length < 6) {
       return { success: false, message: 'La nueva contraseña debe tener al menos 6 caracteres.' };
     }
 
     const current = this.currentUser;
     const uid = this.auth?.currentUser?.uid || current.id;
     const resolvedAvatar = updates.avatarUrl !== undefined ? updates.avatarUrl : current.avatar_url;
+
+    // 1. Si se solicitó cambio de contraseña, aplicarlo primero y validar credenciales
+    let passwordChanged = false;
+    let emailSent = false;
+
+    if (cleanNewPassword) {
+      if (this.auth?.currentUser) {
+        try {
+          if (cleanCurrentPassword && this.auth.currentUser.email) {
+            const credential = EmailAuthProvider.credential(
+              this.auth.currentUser.email,
+              cleanCurrentPassword
+            );
+            await reauthenticateWithCredential(this.auth.currentUser, credential);
+          }
+          await fbUpdatePassword(this.auth.currentUser, cleanNewPassword);
+          passwordChanged = true;
+        } catch (err: any) {
+          const code = String(err?.code || '');
+          if (
+            code === 'auth/wrong-password' ||
+            code === 'auth/invalid-credential' ||
+            code === 'auth/invalid-login-credentials'
+          ) {
+            return { success: false, message: 'La contraseña actual no es correcta.' };
+          }
+          if (code === 'auth/requires-recent-login') {
+            return {
+              success: false,
+              message:
+                'Por seguridad, introduce tu contraseña actual o vuelve a iniciar sesión para cambiar tu contraseña.',
+            };
+          }
+          if (code === 'auth/weak-password') {
+            return {
+              success: false,
+              message: 'La nueva contraseña es demasiado débil. Usa al menos 6 caracteres.',
+            };
+          }
+          return {
+            success: false,
+            message: err?.message || 'No se pudo actualizar la contraseña. Inténtalo de nuevo.',
+          };
+        }
+      }
+
+      if (backendApi.hasToken()) {
+        try {
+          const cpRes = await backendApi.changePassword({
+            currentPassword: cleanCurrentPassword || undefined,
+            newPassword: cleanNewPassword,
+          });
+          if (cpRes?.success) {
+            passwordChanged = true;
+            emailSent = Boolean(cpRes.emailSent);
+          } else if (!passwordChanged && cpRes?.error) {
+            return { success: false, message: cpRes.error };
+          }
+        } catch (e) {
+          console.warn('Backend changePassword error:', e);
+        }
+      }
+
+      if (!passwordChanged) {
+        return {
+          success: false,
+          message: 'No hay una sesión autenticada activa para cambiar la contraseña.',
+        };
+      }
+
+      // Enviar correo de confirmación si aún no se envió en /api/auth/change-password
+      if (!emailSent) {
+        try {
+          const firebaseIdToken = this.auth?.currentUser
+            ? await this.auth.currentUser.getIdToken(true)
+            : undefined;
+          if (firebaseIdToken || backendApi.hasToken()) {
+            const notifyRes = await backendApi.notifyPasswordChanged({
+              firebaseIdToken,
+              username: cleanUsername || current.username,
+            });
+            emailSent = Boolean(notifyRes?.emailSent);
+          }
+        } catch (e) {
+          console.warn('Backend notifyPasswordChanged warning:', e);
+        }
+      }
+    }
 
     this.currentUser = {
       ...current,
@@ -1192,7 +1523,7 @@ class FirebaseService {
     }
     this.notify();
 
-    // 1. Actualizar Firebase Auth (sin guardar contraseñas en texto plano)
+    // 2. Actualizar perfil en Firebase Auth (sin guardar contraseñas en texto plano)
     if (this.auth?.currentUser) {
       try {
         const authUpdates: { displayName?: string; photoURL?: string } = {
@@ -1202,15 +1533,12 @@ class FirebaseService {
           authUpdates.photoURL = resolvedAvatar;
         }
         await fbUpdateProfile(this.auth.currentUser, authUpdates);
-        if (updates.newPassword) {
-          await fbUpdatePassword(this.auth.currentUser, updates.newPassword.trim());
-        }
       } catch (err) {
         console.warn('[Firebase] Error actualizando perfil Auth:', err);
       }
     }
 
-    // 2. Actualizar documento propio en Firestore (aislado estrictamente en users/{uid})
+    // 3. Actualizar documento propio en Firestore (aislado estrictamente en users/{uid})
     if (this.db && this.auth?.currentUser) {
       try {
         await setDoc(
@@ -1230,7 +1558,7 @@ class FirebaseService {
       }
     }
 
-    // 3. Sincronizar perfil con el Backend Express (requiere JWT válido)
+    // 4. Sincronizar perfil con el Backend Express (requiere JWT válido)
     if (backendApi.hasToken()) {
       backendApi
         .updateProfile(uid, {
@@ -1239,15 +1567,18 @@ class FirebaseService {
           email: this.currentUser.email,
         })
         .catch((e) => console.warn('Backend updateProfile error:', e));
-
-      if (updates.newPassword) {
-        backendApi
-          .changePassword({ newPassword: updates.newPassword.trim() })
-          .catch((e) => console.warn('Backend changePassword error:', e));
-      }
     }
 
-    return { success: true, message: 'Perfil actualizado correctamente.', user: this.currentUser };
+    return {
+      success: true,
+      emailSent,
+      message: passwordChanged
+        ? emailSent
+          ? 'Perfil y contraseña actualizados. Te hemos enviado un correo de confirmación.'
+          : 'Perfil y contraseña actualizados correctamente.'
+        : 'Perfil actualizado correctamente.',
+      user: this.currentUser,
+    };
   }
 
   public getEffectiveUserId(userId?: string): string {

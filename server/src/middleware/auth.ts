@@ -16,10 +16,15 @@ declare global {
   }
 }
 
-function resolveJwtSecret(): string {
+let cachedJwtSecret: string | null = null;
+
+function getJwtSecret(): string {
+  if (cachedJwtSecret) return cachedJwtSecret;
+
   const configured = (process.env.JWT_SECRET || '').trim();
   if (configured.length >= 32) {
-    return configured;
+    cachedJwtSecret = configured;
+    return cachedJwtSecret;
   }
 
   if (process.env.NODE_ENV === 'production') {
@@ -29,20 +34,143 @@ function resolveJwtSecret(): string {
   }
 
   // En desarrollo local generamos un secreto efímero por proceso (nunca un secreto fijo en código)
-  const ephemeral = crypto.randomBytes(48).toString('hex');
+  cachedJwtSecret = crypto.randomBytes(48).toString('hex');
   console.warn(
     '[SECURITY] JWT_SECRET no configurado o demasiado corto (<32 chars). Usando secreto efímero para desarrollo local.'
   );
-  return ephemeral;
+  return cachedJwtSecret;
 }
-
-const JWT_SECRET = resolveJwtSecret();
 
 /**
  * Verifica y decodifica un JWT firmado por este servidor.
  */
 export function verifyToken(token: string): AuthPayload {
-  return jwt.verify(token, JWT_SECRET) as AuthPayload;
+  return jwt.verify(token, getJwtSecret()) as AuthPayload;
+}
+
+// Caché de certificados X.509 oficiales de Google para verificar Firebase ID Tokens (RS256)
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedFirebaseCerts: Record<string, string> | null = null;
+let cachedFirebaseCertsExpiresAt = 0;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedFirebaseCerts && now < cachedFirebaseCertsExpiresAt) {
+    return cachedFirebaseCerts;
+  }
+
+  const response = await fetch(FIREBASE_CERTS_URL);
+  if (!response.ok) {
+    throw new Error(`No se pudieron descargar los certificados de Firebase (${response.status})`);
+  }
+
+  const certs = (await response.json()) as Record<string, string>;
+  const cacheControl = response.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+
+  cachedFirebaseCerts = certs;
+  cachedFirebaseCertsExpiresAt = now + Math.max(60, maxAgeSec) * 1000;
+  return certs;
+}
+
+/**
+ * Verifica criptográficamente un Firebase ID Token usando los certificados públicos oficiales de Google.
+ * No requiere credenciales de cuenta de servicio y valida firma RS256, `aud`, `iss`, `sub` y expiración.
+ */
+export async function verifyFirebaseIdToken(idToken: string): Promise<AuthPayload | null> {
+  const projectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    'pronounceit-56fe6'
+  ).trim();
+
+  if (!projectId) {
+    return null;
+  }
+
+  const decodedComplete = jwt.decode(idToken, { complete: true }) as
+    | { header?: { alg?: string; kid?: string } }
+    | null;
+  const kid = decodedComplete?.header?.kid;
+  const alg = decodedComplete?.header?.alg;
+
+  if (!kid || alg !== 'RS256') {
+    return null;
+  }
+
+  const certs = await getFirebasePublicCerts();
+  const cert = certs[kid];
+  if (!cert) {
+    return null;
+  }
+
+  const verified = jwt.verify(idToken, cert, {
+    algorithms: ['RS256'],
+    audience: projectId,
+    issuer: `https://securetoken.google.com/${projectId}`,
+  }) as jwt.JwtPayload & { email?: string; name?: string };
+
+  const uid = typeof verified.sub === 'string' ? verified.sub.trim() : '';
+  const email = typeof verified.email === 'string' ? verified.email.trim().toLowerCase() : '';
+  if (!uid || !email) {
+    return null;
+  }
+
+  const username =
+    (typeof verified.name === 'string' && verified.name.trim()) ||
+    email.split('@')[0] ||
+    'Usuario';
+
+  return {
+    userId: uid,
+    email,
+    username,
+  };
+}
+
+/**
+ * Middleware que acepta tanto un JWT de Express como un Firebase ID Token verificado criptográficamente.
+ */
+export async function requireAnyAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'No autorizado. Token no proporcionado.' });
+    return;
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    res.status(401).json({ error: 'No autorizado. Token vacío.' });
+    return;
+  }
+
+  try {
+    req.user = verifyToken(token);
+    next();
+    return;
+  } catch {
+    // No es un JWT de Express válido; intentar verificación como Firebase ID Token
+  }
+
+  try {
+    const firebaseUser = await verifyFirebaseIdToken(token);
+    if (firebaseUser) {
+      req.user = firebaseUser;
+      next();
+      return;
+    }
+  } catch (err: any) {
+    console.warn('[Auth] Error verificando Firebase ID Token:', err?.message || err);
+  }
+
+  res.status(401).json({ error: 'Token inválido o expirado.' });
 }
 
 /**
@@ -153,5 +281,5 @@ export function requireCronOrAdminAuth(req: Request, res: Response, next: NextFu
  */
 export function signToken(payload: AuthPayload): string {
   const expiresIn = process.env.JWT_EXPIRES_IN || '7d';
-  return jwt.sign(payload, JWT_SECRET, { expiresIn } as jwt.SignOptions);
+  return jwt.sign(payload, getJwtSecret(), { expiresIn } as jwt.SignOptions);
 }

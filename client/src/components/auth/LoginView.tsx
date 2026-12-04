@@ -165,44 +165,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     // 1. FORGOT PASSWORD
     if (mode === 'forgot_password') {
-      if (!email.trim()) {
-        setError('Por favor, ingresa tu correo electrónico o nombre de usuario.');
+      const cleanIdentifier = email.trim();
+      if (!cleanIdentifier) {
+        setError('Por favor, ingresa tu correo electrónico.');
         return;
       }
 
-      if (newPassword && newPassword.trim()) {
-        if (newPassword.trim().length < 6) {
-          setError('La nueva contraseña debe tener al menos 6 caracteres.');
-          return;
-        }
-        if (newPassword.trim() === '12345') {
-          setError('La nueva contraseña no puede ser la contraseña estándar 12345.');
-          return;
-        }
-        if (newPassword !== confirmPassword) {
-          setError('Las contraseñas no coinciden.');
-          return;
-        }
-      }
-
       setLoading(true);
-      const res = await firebaseService.resetPassword(email.trim(), newPassword ? newPassword.trim() : undefined);
+      const res = await firebaseService.resetPassword(cleanIdentifier);
       setLoading(false);
 
       if (res.success) {
-        setSuccess(res.message || 'Contraseña restablecida con éxito.');
-        if (res.tempPassword) {
-          setPassword(res.tempPassword);
-        } else if (newPassword) {
-          setPassword(newPassword.trim());
-        }
+        setSuccess(
+          res.message ||
+            'Hemos enviado las instrucciones para restablecer tu contraseña a tu correo electrónico.'
+        );
         setTimeout(() => {
           setMode('signin');
           setNewPassword('');
           setConfirmPassword('');
-        }, 1800);
+        }, 3500);
       } else {
-        setError(res.message || 'Error al procesar la solicitud.');
+        setError(res.message || 'Error al procesar la solicitud de recuperación.');
       }
       return;
     }
@@ -432,7 +416,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <>
                 <Text style={styles.cardHeaderTitle}>Recuperar Contraseña</Text>
                 <Text style={styles.cardHeaderSubtitle}>
-                  Introduce tu correo o usuario. Puedes definir una nueva contraseña directamente o dejarla en blanco para restablecerla a la clave temporal (12345).
+                  Introduce el correo electrónico asociado a tu cuenta. Te enviaremos un correo con las instrucciones para restablecer tu contraseña de forma segura.
                 </Text>
               </>
             )}
@@ -440,7 +424,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <>
                 <Text style={styles.cardHeaderTitle}>Cambiar Contraseña Obligatorio</Text>
                 <Text style={styles.cardHeaderSubtitle}>
-                  {`Has iniciado sesión con la contraseña provisional (12345). Por seguridad, debes definir una contraseña nueva para proteger tu cuenta (${email || initialEmail || initialUsername || 'de usuario'}) antes de acceder.`}
+                  {`Has iniciado sesión con una contraseña provisional. Por seguridad, debes definir una contraseña personal nueva para proteger tu cuenta (${email || initialEmail || initialUsername || 'de usuario'}) antes de acceder.`}
                 </Text>
               </>
             )}
@@ -504,7 +488,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {mode !== 'change_password' && (
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  {mode === 'signin' || mode === 'forgot_password' ? 'Correo o Nombre de Usuario' : 'Correo Electrónico'}
+                  {mode === 'signin' ? 'Correo o Nombre de Usuario' : 'Correo Electrónico'}
                 </Text>
                 <View
                   style={[
@@ -519,7 +503,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="tu@correo.com o tu_usuario"
+                    placeholder={mode === 'signin' ? 'tu@correo.com o tu_usuario' : 'tu@correo.com'}
                     placeholderTextColor={THEME.colors.textSubtle}
                     value={email}
                     onChangeText={setEmail}
@@ -670,12 +654,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </View>
             )}
 
-            {(mode === 'change_password' || mode === 'forgot_password') && (
+            {mode === 'change_password' && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    {mode === 'forgot_password' ? 'Nueva Contraseña (Opcional)' : 'Nueva Contraseña'}
-                  </Text>
+                  <Text style={styles.inputLabel}>Nueva Contraseña</Text>
                   <View
                     style={[
                       styles.inputWrapper,
@@ -689,7 +671,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     />
                     <TextInput
                       style={styles.textInput}
-                      placeholder={mode === 'forgot_password' ? 'Dejar en blanco para usar la estándar (12345)' : 'Mínimo 6 caracteres'}
+                      placeholder="Mínimo 6 caracteres"
                       placeholderTextColor={THEME.colors.textSubtle}
                       value={newPassword}
                       onChangeText={setNewPassword}
@@ -716,9 +698,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    {mode === 'forgot_password' ? 'Confirmar Nueva Contraseña (Opcional)' : 'Confirmar Contraseña'}
-                  </Text>
+                  <Text style={styles.inputLabel}>Confirmar Contraseña</Text>
                   <View
                     style={[
                       styles.inputWrapper,
@@ -732,7 +712,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     />
                     <TextInput
                       style={styles.textInput}
-                      placeholder={mode === 'forgot_password' ? 'Repite tu nueva clave si la has introducido' : 'Repite tu nueva contraseña'}
+                      placeholder="Repite tu nueva contraseña"
                       placeholderTextColor={THEME.colors.textSubtle}
                       value={confirmPassword}
                       onChangeText={setConfirmPassword}
@@ -777,7 +757,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <Text style={styles.primaryButtonText}>
                   {mode === 'signin' && 'Iniciar Sesión'}
                   {mode === 'signup' && 'Crear Cuenta'}
-                  {mode === 'forgot_password' && (newPassword.trim() ? 'Restablecer y Guardar Contraseña' : 'Restablecer a Contraseña Estándar (12345)')}
+                  {mode === 'forgot_password' && 'Enviar correo de restablecimiento'}
                   {mode === 'change_password' && 'Guardar Nueva Contraseña'}
                 </Text>
               )}

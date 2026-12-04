@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import authRoutes from './routes/auth.js';
 import wordsRoutes from './routes/words.js';
 import testsRoutes from './routes/tests.js';
@@ -11,8 +11,6 @@ import { initDb } from './db.js';
 import { createDiscordBot } from './discordBot.js';
 import { checkAndNotifyVersionUpdate } from './services/updateNotifierService.js';
 import { initMonthlyScheduler } from './services/monthlyScheduler.js';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;

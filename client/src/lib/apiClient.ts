@@ -219,6 +219,25 @@ class BackendApiClient {
     return res.json();
   }
 
+  public async notifyPasswordChanged(options?: {
+    firebaseIdToken?: string;
+    username?: string;
+  }): Promise<{ success?: boolean; emailSent?: boolean; message?: string; error?: string }> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const bearer = options?.firebaseIdToken || this.getToken();
+    if (bearer) {
+      headers['Authorization'] = `Bearer ${bearer}`;
+    }
+    const res = await this.fetchWithTimeout(`${BASE_URL}/auth/notify-password-changed`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ...(options?.username ? { username: options.username } : {}),
+      }),
+    }, 15000);
+    return res.json();
+  }
+
   public async resetPassword(payload: { emailOrUsername: string; newPassword?: string }) {
     const res = await this.fetchWithTimeout(`${BASE_URL}/auth/reset-password`, {
       method: 'POST',

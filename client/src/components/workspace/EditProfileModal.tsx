@@ -25,6 +25,7 @@ import {
   Sparkles,
   Globe,
   ChevronDown,
+  Mail,
 } from 'lucide-react-native';
 import { UserProfile, SUPPORTED_LANGUAGES } from '../../types';
 import { firebaseService } from '../../lib/firebaseClient';
@@ -60,8 +61,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [nativeLang, setNativeLang] = useState(currentUser?.native_language || 'es');
@@ -71,6 +74,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSendingReset, setIsSendingReset] = useState(false);
+  const [resetEmailFeedback, setResetEmailFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -81,13 +89,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setAvatarUrl(currentUser.avatar_url);
       setNativeLang(currentUser.native_language || 'es');
       setTargetLang(currentUser.target_language || 'en');
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setShowCurrentPassword(false);
       setShowPassword(false);
       setShowConfirmPassword(false);
       setError(null);
       setSuccessMsg(null);
       setIsSaving(false);
+      setIsSendingReset(false);
+      setResetEmailFeedback(null);
     }
   }, [currentUser, isOpen]);
 
@@ -179,6 +191,43 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setError(null);
   };
 
+  const handleForgotCurrentPassword = async () => {
+    const email = (currentUser?.email || '').trim();
+    if (!email || !email.includes('@')) {
+      setResetEmailFeedback({
+        type: 'error',
+        text: 'Tu cuenta no tiene un correo electrónico válido asociado.',
+      });
+      return;
+    }
+
+    setIsSendingReset(true);
+    setResetEmailFeedback(null);
+    setError(null);
+
+    try {
+      const res = await firebaseService.resetPassword(email);
+      if (res.success) {
+        setResetEmailFeedback({
+          type: 'success',
+          text: `Te hemos enviado un correo a ${email} para restablecer tu contraseña sin necesidad de recordar la actual. Revisa tu bandeja de entrada y la carpeta de spam.`,
+        });
+      } else {
+        setResetEmailFeedback({
+          type: 'error',
+          text: res.message || 'No se pudo enviar el correo de restablecimiento en este momento.',
+        });
+      }
+    } catch (err: any) {
+      setResetEmailFeedback({
+        type: 'error',
+        text: err?.message || 'Error de conexión al solicitar el correo de restablecimiento.',
+      });
+    } finally {
+      setIsSendingReset(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!currentUser) return;
     setError(null);
@@ -197,8 +246,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }
 
     if (newPassword) {
-      if (newPassword.length < 4) {
-        setError('La nueva contraseña debe tener al menos 4 caracteres.');
+      if (!currentPassword.trim()) {
+        setError(
+          'Introduce tu contraseña actual o pulsa "¿Olvidaste tu contraseña actual?" para cambiarla mediante correo electrónico.'
+        );
+        return;
+      }
+      if (newPassword.trim().length < 6) {
+        setError('La nueva contraseña debe tener al menos 6 caracteres.');
         return;
       }
       if (newPassword !== confirmPassword) {
@@ -210,12 +265,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setIsSaving(true);
 
     try {
-      // 1. Update in firebaseService (handles IndexedDB, localStorage accounts & Firebase Auth/Firestore)
+      // 1. Update in firebaseService (handles Firebase Auth reauth + updatePassword + email notification)
       const res = await firebaseService.updateUserProfile({
         username: cleanUsername,
         fullName: cleanFullName,
         avatarUrl: avatarUrl || '',
-        newPassword: newPassword || undefined,
+        currentPassword: currentPassword.trim() || undefined,
+        newPassword: newPassword.trim() || undefined,
       });
 
       if (!res.success && res.message) {
@@ -228,13 +284,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       await firebaseService.updateUserLanguages(nativeLang, targetLang);
 
       // 3. Synchronize directly with backend Express API
-      await backendApi
-        .updateProfile(currentUser.id, {
-          username: cleanUsername,
-          avatar_url: avatarUrl || '',
-          email: currentUser.email,
-        })
-        .catch((e) => console.warn('Direct backend updateProfile warning:', e));
+      if (backendApi.hasToken()) {
+        await backendApi
+          .updateProfile(currentUser.id, {
+            username: cleanUsername,
+            avatar_url: avatarUrl || '',
+            email: currentUser.email,
+          })
+          .catch((e) => console.warn('Direct backend updateProfile warning:', e));
+      }
 
       const updatedUser: UserProfile = {
         ...currentUser,
@@ -245,13 +303,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         target_language: targetLang,
       };
 
-      setSuccessMsg('Perfil actualizado correctamente.');
+      setSuccessMsg(res.message || 'Perfil actualizado correctamente.');
       onProfileUpdated(updatedUser);
 
       setTimeout(() => {
         setIsSaving(false);
         onClose();
-      }, 700);
+      }, newPassword ? 1500 : 700);
     } catch (err: any) {
       setError(err?.message || 'Error al guardar los cambios del perfil.');
       setIsSaving(false);
@@ -530,6 +588,92 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </View>
 
             <View style={styles.inputGroup}>
+              <View style={styles.passwordLabelRow}>
+                <Text style={[styles.label, { marginBottom: 0 }, isLight && styles.labelLight]}>
+                  Contraseña Actual
+                </Text>
+                <TouchableOpacity
+                  onPress={handleForgotCurrentPassword}
+                  disabled={isSaving || isSendingReset}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.forgotCurrentLink, isLight && styles.forgotCurrentLinkLight]}>
+                    {isSendingReset ? 'Enviando correo...' : '¿Olvidaste tu contraseña actual?'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={[styles.inputWrapper, isLight && styles.inputWrapperLight]}>
+                <Lock size={15} color={isLight ? '#64748b' : THEME.colors.textSubtle} style={{ marginRight: 10 }} />
+                <TextInput
+                  style={[styles.textInput, isLight && styles.textInputLight]}
+                  value={currentPassword}
+                  onChangeText={(val) => {
+                    setCurrentPassword(val);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Tu contraseña actual (requerida para cambiarla)"
+                  placeholderTextColor={isLight ? '#94a3b8' : THEME.colors.textSubtle}
+                  secureTextEntry={!showCurrentPassword}
+                  autoCapitalize="none"
+                  editable={!isSaving}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowCurrentPassword(!showCurrentPassword)}
+                  style={{ padding: 4 }}
+                >
+                  {showCurrentPassword ? (
+                    <EyeOff size={16} color={isLight ? '#64748b' : THEME.colors.textMuted} />
+                  ) : (
+                    <Eye size={16} color={isLight ? '#64748b' : THEME.colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* Botón directo de recuperación por correo si no recuerda la contraseña actual */}
+              <TouchableOpacity
+                style={[styles.resetByEmailBtn, isLight && styles.resetByEmailBtnLight]}
+                onPress={handleForgotCurrentPassword}
+                disabled={isSaving || isSendingReset}
+                activeOpacity={0.8}
+              >
+                {isSendingReset ? (
+                  <ActivityIndicator size="small" color={isLight ? '#e11d48' : '#ff758c'} style={{ marginRight: 8 }} />
+                ) : (
+                  <Mail size={14} color={isLight ? '#e11d48' : '#ff758c'} style={{ marginRight: 8 }} />
+                )}
+                <Text style={[styles.resetByEmailText, isLight && styles.resetByEmailTextLight]}>
+                  {isSendingReset
+                    ? 'Enviando enlace de restablecimiento...'
+                    : `No recuerdo mi contraseña actual · Enviar enlace a ${currentUser?.email || 'mi correo'}`}
+                </Text>
+              </TouchableOpacity>
+
+              {resetEmailFeedback && (
+                <View
+                  style={[
+                    resetEmailFeedback.type === 'success' ? styles.resetFeedbackSuccess : styles.resetFeedbackError,
+                    { marginTop: 8 },
+                  ]}
+                >
+                  {resetEmailFeedback.type === 'success' ? (
+                    <Check size={14} color="#10b981" style={{ marginRight: 8, marginTop: 1 }} />
+                  ) : (
+                    <AlertCircle size={14} color="#f87171" style={{ marginRight: 8, marginTop: 1 }} />
+                  )}
+                  <Text
+                    style={
+                      resetEmailFeedback.type === 'success'
+                        ? styles.resetFeedbackSuccessText
+                        : styles.resetFeedbackErrorText
+                    }
+                  >
+                    {resetEmailFeedback.text}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.inputGroup}>
               <Text style={[styles.label, isLight && styles.labelLight]}>Nueva Contraseña</Text>
               <View style={[styles.inputWrapper, isLight && styles.inputWrapperLight]}>
                 <Lock size={15} color={isLight ? '#64748b' : THEME.colors.textSubtle} style={{ marginRight: 10 }} />
@@ -540,7 +684,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                     setNewPassword(val);
                     if (error) setError(null);
                   }}
-                  placeholder="Nueva contraseña (mínimo 4 caracteres)"
+                  placeholder="Nueva contraseña (mínimo 6 caracteres)"
                   placeholderTextColor={isLight ? '#94a3b8' : THEME.colors.textSubtle}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
@@ -894,6 +1038,79 @@ const styles = StyleSheet.create({
   passwordSectionHint: {
     fontSize: 10,
     color: THEME.colors.textSubtle,
+  },
+  passwordLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  forgotCurrentLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ff758c',
+    textDecorationLine: 'underline',
+  },
+  forgotCurrentLinkLight: {
+    color: '#e11d48',
+  },
+  resetByEmailBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 9,
+    backgroundColor: 'rgba(230, 46, 76, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(230, 46, 76, 0.28)',
+  },
+  resetByEmailBtnLight: {
+    backgroundColor: '#fff1f2',
+    borderColor: '#fecdd3',
+  },
+  resetByEmailText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#fda4af',
+  },
+  resetByEmailTextLight: {
+    color: '#be123c',
+  },
+  resetFeedbackSuccess: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 10,
+    borderRadius: 9,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  resetFeedbackSuccessText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#34d399',
+    fontWeight: '600',
+  },
+  resetFeedbackError: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 10,
+    borderRadius: 9,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  resetFeedbackErrorText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#fca5a5',
+    fontWeight: '600',
   },
   langRow: {
     flexDirection: 'row',

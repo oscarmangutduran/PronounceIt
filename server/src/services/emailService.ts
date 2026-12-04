@@ -17,9 +17,22 @@ export interface BroadcastResult {
   details: { email: string; username: string; status: 'sent' | 'failed'; error?: string }[];
 }
 
-const SENDER_EMAIL = process.env.SMTP_USER || 'noreply@pronounceit.app';
-const SENDER_NAME = process.env.EMAIL_FROM_NAME || 'PronounceIt';
-const SENDER_FULL = `"${SENDER_NAME}" <${SENDER_EMAIL}>`;
+function getSenderInfo() {
+  const email = (process.env.SMTP_USER || '').trim() || 'noreply@pronounceit.app';
+  const name = (process.env.EMAIL_FROM_NAME || '').trim() || 'PronounceIt';
+  return {
+    email,
+    name,
+    full: `"${name}" <${email}>`,
+  };
+}
+
+export function isSmtpConfigured(): boolean {
+  const host = (process.env.SMTP_HOST || '').trim();
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
+  return Boolean(host && user && pass);
+}
 
 let transporter: Transporter | null = null;
 
@@ -240,7 +253,7 @@ function buildHtmlLayout(title: string, bodyContent: string): string {
       </div>
       <div class="footer">
         <p style="margin: 0 0 6px 0; color: #94a3b8;">
-          Este correo fue enviado desde <strong>${SENDER_EMAIL}</strong>
+          Este correo fue enviado desde <strong>${getSenderInfo().email}</strong>
         </p>
         <p style="margin: 0; font-size: 11px;">
           © ${new Date().getFullYear()} PronounceIt · Todos los derechos reservados.
@@ -318,7 +331,64 @@ Tus datos de acceso:
 ${tempPasswordText}
 
 Saludos cordiales,
-Equipo PronounceIt (${SENDER_EMAIL})
+Equipo PronounceIt (${getSenderInfo().email})
+`;
+
+  return deliverEmail({ to, subject, html: buildHtmlLayout(subject, htmlContent), text: textContent });
+}
+
+/**
+ * 1b. Envío de correo de restablecimiento de contraseña con clave temporal
+ */
+export async function sendPasswordResetEmail(
+  to: string,
+  username = 'Usuario',
+  tempPassword: string
+): Promise<boolean> {
+  const senderEmail = getSenderInfo().email;
+  const subject = '🔑 PronounceIt: Instrucciones para restablecer tu contraseña';
+  const timestamp = new Date().toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' });
+
+  const htmlContent = `
+    <h1>Restablecimiento de Contraseña 🔑</h1>
+    <p>Hola, <strong>${username}</strong>:</p>
+    <p>
+      Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de <strong>PronounceIt</strong>.
+      Usa la siguiente contraseña temporal de un solo uso para iniciar sesión y definir tu nueva contraseña personal:
+    </p>
+
+    <div class="info-card">
+      <div class="info-row">
+        <span class="info-label">Cuenta:</span>
+        <span class="info-value">${to}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Contraseña temporal:</span>
+        <span class="info-value"><span class="badge">${tempPassword}</span></span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Fecha de solicitud:</span>
+        <span class="info-value">${timestamp}</span>
+      </div>
+    </div>
+
+    <div class="security-notice">
+      🔒 <strong>Importante:</strong> Al iniciar sesión con esta clave temporal, la aplicación te pedirá establecer una nueva contraseña personal de inmediato. Si tú no solicitaste este restablecimiento, contacta con <strong>${senderEmail}</strong>.
+    </div>
+  `;
+
+  const textContent = `
+Hola, ${username}:
+
+Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de PronounceIt (${to}).
+
+Contraseña temporal: ${tempPassword}
+Fecha: ${timestamp}
+
+Inicia sesión con esta clave temporal y define inmediatamente tu nueva contraseña personal.
+Si no solicitaste este cambio, contáctanos en ${senderEmail}.
+
+Equipo PronounceIt (${senderEmail})
 `;
 
   return deliverEmail({ to, subject, html: buildHtmlLayout(subject, htmlContent), text: textContent });
@@ -354,7 +424,7 @@ export async function sendPasswordChangedEmail(to: string, username = 'Usuario')
     </div>
 
     <div class="security-notice">
-      ⚠️ <strong>¿No reconoces esta acción?</strong> Si tú no realizaste este cambio, por favor ponte en contacto de inmediato con nuestro soporte respondiendo a este correo (<strong>${SENDER_EMAIL}</strong>) para proteger tu cuenta.
+      ⚠️ <strong>¿No reconoces esta acción?</strong> Si tú no realizaste este cambio, por favor ponte en contacto de inmediato con nuestro soporte respondiendo a este correo (<strong>${getSenderInfo().email}</strong>) para proteger tu cuenta.
     </div>
 
     <p style="margin-top: 24px;">
@@ -367,10 +437,10 @@ Hola, ${username}:
 
 Te confirmamos que la contraseña de tu cuenta de PronounceIt asociada a ${to} ha sido actualizada con éxito el ${timestamp}.
 
-Si tú no realizaste este cambio, por favor contáctanos de inmediato escribiendo a ${SENDER_EMAIL}.
+Si tú no realizaste este cambio, por favor contáctanos de inmediato escribiendo a ${getSenderInfo().email}.
 
 Saludos,
-Equipo PronounceIt (${SENDER_EMAIL})
+Equipo PronounceIt (${getSenderInfo().email})
 `;
 
   return deliverEmail({ to, subject, html: buildHtmlLayout(subject, htmlContent), text: textContent });
@@ -432,7 +502,7 @@ Todos tus datos y registros de vocabulario han sido eliminados de nuestros servi
 Gracias por haber utilizado PronounceIt. Si deseas volver en el futuro, las puertas siempre estarán abiertas.
 
 Atentamente,
-Equipo PronounceIt (${SENDER_EMAIL})
+Equipo PronounceIt (${getSenderInfo().email})
 `;
 
   return deliverEmail({ to, subject, html: buildHtmlLayout(subject, htmlContent), text: textContent });
@@ -669,7 +739,7 @@ Enlaces de descarga:
 Nota: Tus palabras y estadísticas se conservan intactas al actualizar.
 
 Saludos cordiales,
-Equipo PronounceIt (${SENDER_EMAIL})
+Equipo PronounceIt (${getSenderInfo().email})
 `;
 
   return deliverEmail({ to, subject, html: htmlContent, text: textContent });
@@ -728,12 +798,13 @@ export interface EmailOptions {
  * Función interna de entrega con fallback seguro y logging detallado
  */
 export async function deliverEmail(options: EmailOptions): Promise<boolean> {
+  const sender = getSenderInfo();
   const mailTransporter = getTransporter();
 
   if (mailTransporter) {
     try {
       const info = await mailTransporter.sendMail({
-        from: SENDER_FULL,
+        from: sender.full,
         to: options.to,
         subject: options.subject,
         html: options.html,
@@ -743,7 +814,7 @@ export async function deliverEmail(options: EmailOptions): Promise<boolean> {
 
       console.log(`\n======================================================`);
       console.log(`📧 [EMAIL SERVICE] Correo ENVIADO EN VIVO vía SMTP`);
-      console.log(`Remitente: ${SENDER_FULL}`);
+      console.log(`Remitente: ${sender.full}`);
       console.log(`Destinatario: ${options.to}`);
       console.log(`Asunto: ${options.subject}`);
       if (options.attachments && options.attachments.length > 0) {
@@ -754,22 +825,24 @@ export async function deliverEmail(options: EmailOptions): Promise<boolean> {
       return true;
     } catch (err: any) {
       console.error(`❌ [EMAIL SERVICE] Error al enviar email vía SMTP a ${options.to}:`, err?.message || err);
+      return false;
     }
   }
 
-  // Fallback: Si no hay credenciales SMTP_PASS configuradas o falló la conexión SMTP
-  console.log(`\n======================================================`);
-  console.log(`📧 [EMAIL SERVICE] Simulación / Registro de Envío`);
-  console.log(`Remitente: ${SENDER_FULL}`);
-  console.log(`Destinatario: ${options.to}`);
-  console.log(`Asunto: ${options.subject}`);
-  if (options.attachments && options.attachments.length > 0) {
-    console.log(`Adjuntos: ${options.attachments.map((a) => a.filename).join(', ')}`);
-  }
-  console.log(`Fecha: ${new Date().toISOString()}`);
-  if (!process.env.SMTP_PASS) {
-    console.log(`ℹ️ Nota: Para entrega SMTP en vivo, configura SMTP_PASS en server/.env`);
-  }
-  console.log(`======================================================\n`);
-  return true;
+  // SMTP no configurado: reportar claramente false para no ocultar fallos de entrega
+  const missingVars = [
+    !(process.env.SMTP_HOST || '').trim() ? 'SMTP_HOST' : null,
+    !(process.env.SMTP_USER || '').trim() ? 'SMTP_USER' : null,
+    !(process.env.SMTP_PASS || '').trim() ? 'SMTP_PASS' : null,
+  ].filter(Boolean);
+
+  console.warn(`\n======================================================`);
+  console.warn(`⚠️ [EMAIL SERVICE] Correo NO enviado: faltan variables SMTP (${missingVars.join(', ')})`);
+  console.warn(`Remitente configurado: ${sender.full}`);
+  console.warn(`Destinatario: ${options.to}`);
+  console.warn(`Asunto: ${options.subject}`);
+  console.warn(`Fecha: ${new Date().toISOString()}`);
+  console.warn(`ℹ️ Configura SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER y SMTP_PASS en Vercel / server/.env`);
+  console.warn(`======================================================\n`);
+  return false;
 }

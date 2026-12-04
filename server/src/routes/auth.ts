@@ -2,11 +2,13 @@ import { Router, Request, Response } from 'express';
 import { getDb, saveDb, UserRecord } from '../db.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { requireAuth, signToken } from '../middleware/auth.js';
+import { requireAuth, requireAnyAuth, signToken } from '../middleware/auth.js';
 import {
   sendWelcomeEmail,
+  sendPasswordResetEmail,
   sendPasswordChangedEmail,
   sendAccountDeletedEmail,
+  isSmtpConfigured,
 } from '../services/emailService.js';
 
 const router = Router();
@@ -98,8 +100,9 @@ router.post('/register', async (req: Request, res: Response) => {
     db.users.push(newUser);
     await saveDb();
 
+    let emailSent = false;
     try {
-      await sendWelcomeEmail(newUser.email, newUser.username, generatedTemp);
+      emailSent = await sendWelcomeEmail(newUser.email, newUser.username, generatedTemp);
     } catch (err) {
       console.error('Error enviando email de bienvenida:', err);
     }
@@ -116,7 +119,7 @@ router.post('/register', async (req: Request, res: Response) => {
       message: hasCustomPassword
         ? 'Cuenta creada con éxito.'
         : 'Cuenta creada con éxito. Se ha enviado una contraseña temporal segura a tu correo electrónico.',
-      emailSent: true,
+      emailSent,
       user: sanitizeUser(newUser),
     });
   } catch (error) {
@@ -218,20 +221,55 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
 
     await saveDb();
 
+    let emailSent = false;
     try {
-      await sendPasswordChangedEmail(user.email, user.username);
+      emailSent = await sendPasswordChangedEmail(user.email, user.username);
     } catch (err) {
       console.error('Error enviando email de cambio de contraseña:', err);
     }
 
     return res.json({
       success: true,
-      message: 'Contraseña cambiada exitosamente.',
+      emailSent,
+      message: emailSent
+        ? 'Contraseña cambiada exitosamente. Te hemos enviado un correo de confirmación.'
+        : 'Contraseña cambiada exitosamente.',
       user: sanitizeUser(user),
     });
   } catch (error) {
     console.error('Error en /api/auth/change-password:', error);
     return res.status(500).json({ error: 'Error interno al cambiar contraseña.' });
+  }
+});
+
+// ─────────────────────────────────────────────
+// POST /api/auth/notify-password-changed (JWT o Firebase ID Token verificado)
+// Envía el correo de confirmación de cambio de contraseña al email verificado del token.
+// Nunca acepta un correo arbitrario en el body para evitar abuso como relay de correo.
+// ─────────────────────────────────────────────
+router.post('/notify-password-changed', requireAnyAuth, async (req: Request, res: Response) => {
+  try {
+    const verifiedEmail = req.user?.email;
+    const verifiedUsername =
+      (typeof req.body?.username === 'string' && req.body.username.trim().slice(0, 60)) ||
+      req.user?.username ||
+      'Usuario';
+
+    if (!verifiedEmail) {
+      return res.status(400).json({ error: 'El token autenticado no contiene un correo electrónico válido.' });
+    }
+
+    const emailSent = await sendPasswordChangedEmail(verifiedEmail, verifiedUsername);
+    return res.json({
+      success: true,
+      emailSent,
+      message: emailSent
+        ? 'Correo de confirmación de cambio de contraseña enviado.'
+        : 'Contraseña actualizada, pero el servicio SMTP no está configurado en el servidor.',
+    });
+  } catch (error) {
+    console.error('Error en /api/auth/notify-password-changed:', error);
+    return res.status(500).json({ error: 'Error interno al enviar notificación de cambio de contraseña.' });
   }
 });
 
@@ -246,6 +284,14 @@ router.post('/reset-password', async (req: Request, res: Response) => {
     if (!emailOrUsername || typeof emailOrUsername !== 'string') {
       return res.status(400).json({
         error: 'Debes proporcionar tu correo electrónico o nombre de usuario.',
+      });
+    }
+
+    if (!isSmtpConfigured()) {
+      console.warn('⚠️ [AUTH] /api/auth/reset-password rechazado: faltan variables SMTP en el servidor.');
+      return res.status(503).json({
+        success: false,
+        error: 'El servicio de envío de correos (SMTP) no está configurado en el servidor.',
       });
     }
 
@@ -264,7 +310,10 @@ router.post('/reset-password', async (req: Request, res: Response) => {
       await saveDb();
 
       try {
-        await sendWelcomeEmail(user.email, user.username, tempPassword);
+        const sent = await sendPasswordResetEmail(user.email, user.username, tempPassword);
+        if (!sent) {
+          console.warn(`⚠️ [AUTH] No se pudo entregar correo de restablecimiento a ${user.email} (SMTP no configurado o rechazado).`);
+        }
       } catch (err) {
         console.error('Error enviando email de restablecimiento de contraseña:', err);
       }
