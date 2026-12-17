@@ -1492,12 +1492,14 @@ const styles = StyleSheet.create({
   // Desktop styles
   desktopContainer: {
     width: 280,
+    flexShrink: 0,
     gap: 16,
   },
 
   // Collapsed sidebar
   collapsedContainer: {
     width: 52,
+    flexShrink: 0,
     gap: 6,
     alignItems: 'center',
     paddingTop: 4,

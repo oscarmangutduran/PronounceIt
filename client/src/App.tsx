@@ -651,9 +651,19 @@ function MainApp() {
         contentContainerStyle={[
           styles.mainScrollContent,
           !showBottomBar && styles.mainScrollContentDesktop,
+          { paddingBottom: Math.max(24, insets.bottom + 16) },
         ]}
       >
-        <View style={showSidebarSplit ? styles.workspaceDesktop : styles.workspaceMobile}>
+        <View
+          key={showSidebarSplit ? 'workspace-split' : 'workspace-stack'}
+          style={[
+            showSidebarSplit ? styles.workspaceDesktop : styles.workspaceMobile,
+            {
+              paddingLeft: Math.max(showSidebarSplit ? 16 : 8, insets.left + 8),
+              paddingRight: Math.max(showSidebarSplit ? 16 : 8, insets.right + 8),
+            },
+          ]}
+        >
           {activeTab === 'vocabulary' && (
             <View style={showSidebarSplit ? styles.vocabularyRowDesktop : styles.vocabularyColumnMobile}>
               <SidebarCategories
@@ -1037,9 +1047,12 @@ const styles = StyleSheet.create({
   },
   mainContent: {
     flex: 1,
+    width: '100%',
   },
   mainScrollContent: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: '100%',
     paddingBottom: 24,
   },
   mainScrollContentDesktop: {
@@ -1047,6 +1060,7 @@ const styles = StyleSheet.create({
   },
   workspaceDesktop: {
     width: '100%',
+    maxWidth: '100%',
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 16,
@@ -1058,12 +1072,14 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 16,
     width: '100%',
+    maxWidth: '100%',
   },
   vocabularyRowDesktop: {
     flexDirection: 'row',
     gap: 16,
     alignItems: 'stretch',
     width: '100%',
+    maxWidth: '100%',
     flex: 1,
   },
   vocabularyColumnMobile: {

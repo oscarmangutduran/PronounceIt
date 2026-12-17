@@ -656,20 +656,20 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
           </ScrollView>
         ) : (
           /* FULL TABLE VIEW (Desktop and Tablet Landscape) */
-          <ScrollView style={styles.tableBody}>
+          <ScrollView style={styles.tableBody} contentContainerStyle={styles.tableBodyContent}>
             {pageWords.map((word, index) => (
               <View key={`${word.id || index}_${index}`} style={[styles.tableRow, !isDark && styles.tableRowLight]}>
                 {/* 1. Word (English) */}
-                <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ flex: 1.5, minWidth: 0, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <TouchableOpacity
-                    style={styles.speakerBtn}
+                    style={[styles.speakerBtn, { flexShrink: 0 }]}
                     onPress={() => vocabService.speak(word.word, word.language || targetLangCode)}
                   >
                     <Volume2 size={14} color={THEME.colors.crimsonLight} />
                   </TouchableOpacity>
-                  <View>
-                    <Text style={[styles.rowWord, !isDark && styles.rowWordLight]}>{word.word}</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.rowWord, !isDark && styles.rowWordLight]} numberOfLines={2}>{word.word}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                       {word.level && <Text style={styles.rowLevelTag}>{word.level}</Text>}
                       {word.partOfSpeech ? (
                         <View style={[styles.rowPosTag, !isDark && styles.rowPosTagLight]}>
@@ -683,7 +683,7 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
                 </View>
 
                 {/* 2. Phonetics */}
-                <View style={{ flex: 1.5 }}>
+                <View style={{ flex: 1.5, minWidth: 0, paddingRight: 8 }}>
                   <Text style={styles.rowIpa}>
                     {word.ipa || (word as any).phonetic || '—'}
                   </Text>
@@ -695,12 +695,12 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
                 </View>
 
                 {/* 3. Translation */}
-                <View style={{ flex: 1.5 }}>
+                <View style={{ flex: 1.5, minWidth: 0, paddingRight: 8 }}>
                   <Text style={[styles.rowTranslation, !isDark && styles.rowTranslationLight]}>{word.translation || '—'}</Text>
                 </View>
 
                 {/* 4. Example Sentence */}
-                <View style={{ flex: 2.2 }}>
+                <View style={{ flex: 2.2, minWidth: 0, paddingRight: 8 }}>
                   <Text style={[styles.rowExampleEn, !isDark && styles.rowExampleEnLight]} numberOfLines={2}>
                     {word.exampleEn || (word as any).exampleSentence || (word as any).example || '—'}
                   </Text>
@@ -715,6 +715,7 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
                 <View
                   style={{
                     flex: 1.3,
+                    minWidth: 132,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'flex-end',
@@ -1130,7 +1131,7 @@ export const VocabularyTableView: React.FC<VocabularyTableViewProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    width: '100%',
+    flexShrink: 1,
     minWidth: 0,
     alignSelf: 'stretch',
     gap: 14,
@@ -1346,7 +1347,7 @@ const styles = StyleSheet.create({
   },
   searchInputContainer: {
     flex: 1,
-    minWidth: 260,
+    minWidth: 180,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: THEME.colors.bgCardAlt,
@@ -1618,6 +1619,8 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 4,
     width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     alignSelf: 'stretch',
     flex: 1,
     minHeight: 400,
@@ -1627,6 +1630,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     paddingHorizontal: 20,
     paddingVertical: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.02)',
@@ -1642,11 +1647,18 @@ const styles = StyleSheet.create({
   tableBody: {
     flex: 1,
     width: '100%',
+    maxWidth: '100%',
+  },
+  tableBodyContent: {
+    width: '100%',
+    maxWidth: '100%',
   },
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderBottomWidth: 1,

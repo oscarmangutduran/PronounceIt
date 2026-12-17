@@ -142,7 +142,17 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
   }, [learningLanguages, currentUser?.learning_languages, activeLang]);
 
   return (
-    <View style={[styles.container, !isDark && styles.containerLight, { paddingTop: topPadding }]}>
+    <View
+      style={[
+        styles.container,
+        !isDark && styles.containerLight,
+        {
+          paddingTop: topPadding,
+          paddingLeft: Math.max(16, insets.left + 8),
+          paddingRight: Math.max(16, insets.right + 8),
+        },
+      ]}
+    >
       {/* LEFT: Brand Logo & Title (Click to Go Home) */}
       <TouchableOpacity
         style={[styles.brandRow, Platform.OS === 'web' && ({ cursor: 'pointer' } as any)]}
